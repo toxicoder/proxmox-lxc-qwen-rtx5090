@@ -1,46 +1,89 @@
 #!/usr/bin/env bash
-# Run on the Proxmox host as root
+# Install NVIDIA driver on the Proxmox host (idempotent, safe to re-run)
 set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${SCRIPT_DIR}/lib/common.sh"
+
+require_root
 
 DRIVER_VERSION="${DRIVER_VERSION:-620.85.02}"
 DRIVER_URL="https://us.download.nvidia.com/XFree86/Linux-x86_64/${DRIVER_VERSION}/NVIDIA-Linux-x86_64-${DRIVER_VERSION}.run"
+INSTALL_DIR="/opt/nvidia"
+RUNFILE="${INSTALL_DIR}/NVIDIA-Linux-x86_64-${DRIVER_VERSION}.run"
 
-echo "=== Installing NVIDIA ${DRIVER_VERSION} on host (kernel $(uname -r)) ==="
+log "Starting host NVIDIA driver install (version ${DRIVER_VERSION})"
+log "Running kernel: $(uname -r)"
 
+# Check if already installed at the desired version
+if command_exists nvidia-smi; then
+  CURRENT=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1 || true)
+  if [[ "${CURRENT}" == "${DRIVER_VERSION}" ]]; then
+    log_ok "Driver ${DRIVER_VERSION} already installed and active. Skipping."
+    nvidia-smi
+    exit 0
+  else
+    log_warn "Existing driver detected (${CURRENT}). Proceeding with reinstall of ${DRIVER_VERSION}."
+  fi
+fi
+
+log "Installing build dependencies..."
 apt update
-apt install -y build-essential dkms pve-headers-$(uname -r) proxmox-default-headers wget
+apt install -y build-essential dkms "pve-headers-$(uname -r)" proxmox-default-headers wget
 
-# Blacklist conflicting drivers
-cat > /etc/modprobe.d/blacklist-gpu.conf <<EOF
+log "Configuring driver blacklist..."
+BLACKLIST="/etc/modprobe.d/blacklist-gpu.conf"
+cat > "${BLACKLIST}" <<'EOF'
 blacklist nouveau
 options nouveau modeset=0
 blacklist nova
 blacklist nova_core
 options nova modeset=0
 EOF
+log_ok "Blacklist written to ${BLACKLIST}"
 
-update-initramfs -u -k all
+if ! lsmod | grep -qE '^(nouveau|nova)'; then
+  log_ok "Conflicting modules not currently loaded."
+else
+  log_warn "nouveau or nova is loaded. A reboot will be required after this script."
+fi
 
-echo "Reboot required if this is the first blacklist. Continue after reboot if needed."
-# Uncomment the next line if you want the script to reboot automatically
-# reboot
+update-initramfs -u -k all || log_warn "update-initramfs returned non-zero (continuing)"
 
-mkdir -p /opt/nvidia
-cd /opt/nvidia
-wget -N "${DRIVER_URL}"
-chmod +x "NVIDIA-Linux-x86_64-${DRIVER_VERSION}.run"
+mkdir -p "${INSTALL_DIR}"
+cd "${INSTALL_DIR}"
 
-./NVIDIA-Linux-x86_64-${DRIVER_VERSION}.run \
+if [[ ! -f "${RUNFILE}" ]]; then
+  log "Downloading driver..."
+  wget -O "${RUNFILE}" "${DRIVER_URL}" || die "Failed to download driver from ${DRIVER_URL}"
+  chmod +x "${RUNFILE}"
+else
+  log "Driver runfile already present, skipping download."
+fi
+
+log "Running NVIDIA installer (open kernel modules + DKMS)..."
+"${RUNFILE}" \
   --dkms \
   --no-questions \
   --ui=none \
   --disable-nouveau \
-  --kernel-module-type=open
+  --kernel-module-type=open \
+  || die "NVIDIA installer failed. Check /var/log/nvidia-installer.log"
 
-systemctl enable --now nvidia-persistenced || true
+if command_exists systemctl; then
+  systemctl enable --now nvidia-persistenced || log_warn "Could not enable nvidia-persistenced (non-fatal)"
+fi
 
-echo "=== Verification ==="
-nvidia-smi
-dkms status
-ls -l /dev/nvidia* || true
-echo "Host driver install complete. Note the version string above."
+log "Verification:"
+if nvidia-smi; then
+  log_ok "nvidia-smi succeeded."
+else
+  die "nvidia-smi failed after install."
+fi
+
+dkms status || true
+ls -l /dev/nvidia* 2>/dev/null || log_warn "No /dev/nvidia* nodes visible yet (may appear after reboot)"
+
+log_ok "Host driver installation finished."
+if lsmod | grep -qE '^(nouveau|nova)'; then
+  log_warn "Reboot the host to fully unload conflicting modules, then re-run this script if needed."
+fi
