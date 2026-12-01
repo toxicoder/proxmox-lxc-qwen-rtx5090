@@ -1,0 +1,70 @@
+name: Publish LXC Template
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y debootstrap zstd oras
+
+      - name: Build rootfs
+        run: |
+          set -euo pipefail
+          mkdir -p rootfs
+          sudo debootstrap --variant=minbase noble rootfs http://archive.ubuntu.com/ubuntu
+
+          # Minimal packages + our scripts
+          sudo chroot rootfs /bin/bash -c '
+            apt-get update
+            apt-get install -y wget python3 python3-pip python3-venv ca-certificates
+            mkdir -p /opt/scripts
+          '
+
+          sudo cp -r scripts rootfs/opt/scripts/
+          sudo chmod +x rootfs/opt/scripts/*.sh || true
+
+          # Optional: pre-install userspace driver if we want (commented for size/speed)
+          # sudo chroot rootfs /opt/scripts/03-container-userspace.sh
+
+      - name: Package template
+        run: |
+          set -euo pipefail
+          TEMPLATE_NAME="proxmox-lxc-qwen-rtx5090.tar.zst"
+          sudo tar -C rootfs -c . | zstd -19 -T0 -o "${TEMPLATE_NAME}"
+          ls -lh "${TEMPLATE_NAME}"
+
+      - name: Login to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u ${{ github.actor }} --password-stdin
+
+      - name: Push OCI artifact
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${TAG}" == "main" ]]; then
+            TAG="latest"
+          fi
+          oras push \
+            "ghcr.io/toxicoder/proxmox-lxc-qwen-rtx5090:${TAG}" \
+            proxmox-lxc-qwen-rtx5090.tar.zst:application/vnd.proxmox.lxc.template+zstd
+
+      - name: Summary
+        run: |
+          echo "### Template published" >> $GITHUB_STEP_SUMMARY
+          echo "- Registry: ghcr.io/toxicoder/proxmox-lxc-qwen-rtx5090" >> $GITHUB_STEP_SUMMARY
+          echo "- Tag: ${GITHUB_REF_NAME}" >> $GITHUB_STEP_SUMMARY

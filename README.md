@@ -11,9 +11,9 @@ Reproducible, idempotent setup for running an LXC container on Proxmox VE that s
 - Robust error handling and early exits
 - Pinned driver version (easy to override)
 - Device passthrough via modern `pct set --devN`
-- Ready to turn into a Proxmox template
+- Ready-to-use LXC template published as an OCI artifact to GHCR
 
-## Quick Start
+## Quick Start (from source)
 
 ```bash
 # On the Proxmox host
@@ -25,11 +25,21 @@ bash scripts/02-create-lxc.sh 200 local-zfs   # choose your CTID and storage
 
 # Inside the container
 pct enter 200
-bash /path/to/scripts/03-container-userspace.sh
-bash /path/to/scripts/04-install-vllm.sh
+bash /opt/scripts/03-container-userspace.sh   # or copy scripts in
+bash /opt/scripts/04-install-vllm.sh
 ```
 
-Copy the scripts into the container or mount the repo as needed.
+## Using the Pre-built Template (OCI)
+
+A pre-built LXC template is published to GitHub Container Registry on every tag.
+
+```bash
+# Install oras if needed, then:
+bash scripts/pull-template.sh latest
+# Template lands in /var/lib/vz/template/cache/
+```
+
+Then create a container normally with `pct create` using `local:vztmpl/proxmox-lxc-qwen-rtx5090.tar.zst`.
 
 ## Overriding the Driver Version
 
