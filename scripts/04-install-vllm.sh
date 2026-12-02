@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Install vLLM inside the container. Idempotent.
+# Fully safe under `set -u` even when piped to bash.
 set -euo pipefail
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${SCRIPT_DIR}/lib/common.sh" 2>/dev/null || true
 
-if ! declare -f log >/dev/null; then
-  log() { echo "[INFO] $*"; }
-  log_ok() { echo "[OK] $*"; }
-  die() { echo "[ERROR] $*" >&2; exit 1; }
-fi
+# Self-contained logging
+log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
+log_ok()    { echo -e "\033[0;32m[OK]\033[0m $*"; }
+log_warn()  { echo -e "\033[1;33m[WARN]\033[0m $*" >&2; }
+log_error() { echo -e "\033[0;31m[ERROR]\033[0m $*" >&2; }
+die()       { log_error "$*"; exit 1; }
 
 if [[ $EUID -ne 0 ]]; then
   die "Run as root."
