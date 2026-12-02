@@ -29,15 +29,15 @@ fi
 # shellcheck disable=SC1091
 source "${VENV}/bin/activate"
 
-# Avoid FlashInfer JIT compilation (needs nvcc / CUDA toolkit)
-export VLLM_ATTENTION_BACKEND="${VLLM_ATTENTION_BACKEND:-FLASH_ATTN}"
-export VLLM_USE_FLASHINFER_SAMPLER=0
+# Force Triton attention backend so FlashInfer does not try to JIT with nvcc
+export VLLM_ATTENTION_BACKEND=TRITON_ATTN
 export VLLM_USE_FLASHINFER=0
+export VLLM_USE_FLASHINFER_SAMPLER=0
 
 log "Starting vLLM on 0.0.0.0:${PORT}"
 log "Model: ${MODEL} (NVFP4)"
 log "Max context: ${MAX_LEN}  GPU util: ${GPU_UTIL}  max-num-seqs: ${MAX_NUM_SEQS}"
-log "Attention backend: ${VLLM_ATTENTION_BACKEND}"
+log "Forcing attention backend: TRITON_ATTN (no CUDA toolkit required)"
 
 exec vllm serve "${MODEL}" \
   --host 0.0.0.0 \
@@ -50,4 +50,5 @@ exec vllm serve "${MODEL}" \
   --enable-prefix-caching \
   --reasoning-parser qwen3 \
   --enable-auto-tool-choice \
-  --tool-call-parser qwen3_xml
+  --tool-call-parser qwen3_xml \
+  --attention-backend TRITON_ATTN
