@@ -1,27 +1,26 @@
 #!/usr/bin/env bash
 # Create (or update) an LXC with RTX 5090 device passthrough. Idempotent.
-# Usage: bash scripts/02-create-lxc.sh <CTID> [STORAGE]
+# Fully safe under `set -u` even when piped to bash.
 set -euo pipefail
 
 # Self-contained logging
-log()      { echo -e "\033[0;34m[INFO]\033[0m $*"; }
-log_ok()   { echo -e "\033[0;32m[OK]\033[0m $*"; }
-log_warn() { echo -e "\033[1;33m[WARN]\033[0m $*" >&2; }
-log_error(){ echo -e "\033[0;31m[ERROR]\033[0m $*" >&2; }
-die()      { log_error "$*"; exit 1; }
+log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
+log_ok()    { echo -e "\033[0;32m[OK]\033[0m $*"; }
+log_warn()  { echo -e "\033[1;33m[WARN]\033[0m $*" >&2; }
+log_error() { echo -e "\033[0;31m[ERROR]\033[0m $*" >&2; }
+die()       { log_error "$*"; exit 1; }
 
 require_root() {
-  if [[ $EUID -ne 0 ]]; then
-    die "This script must be run as root."
-  fi
+  [[ $EUID -eq 0 ]] || die "This script must be run as root."
 }
 
-if [[ -n "${BASH_SOURCE[0]:-}" ]]; then
-  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  if [[ -f "${SCRIPT_DIR}/lib/common.sh" ]]; then
+if [[ -n "${BASH_SOURCE[0]+x}" && -n "${BASH_SOURCE[0]}" ]]; then
+  _script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  if [[ -f "${_script_dir}/lib/common.sh" ]]; then
     # shellcheck source=lib/common.sh
-    source "${SCRIPT_DIR}/lib/common.sh"
+    source "${_script_dir}/lib/common.sh"
   fi
+  unset _script_dir
 fi
 
 require_root

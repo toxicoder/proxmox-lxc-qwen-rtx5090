@@ -7,6 +7,7 @@
 #   curl -fsSL .../bootstrap.sh | bash -s -- 200 local-zfs
 set -euo pipefail
 
+CACHEBUST="$(date +%s)"
 REPO_RAW="https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main"
 CTID="${1:-200}"
 STORAGE="${2:-local-lvm}"
@@ -17,7 +18,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "[INFO] Proxmox LXC + RTX 5090 bootstrap"
+echo "[INFO] Proxmox LXC + RTX 5090 bootstrap (cachebust=${CACHEBUST})"
 echo "[INFO] CTID=${CTID} STORAGE=${STORAGE}"
 echo "[INFO] Working directory: ${WORKDIR}"
 
@@ -36,7 +37,7 @@ fetch() {
   local dest="${WORKDIR}/${path}"
   mkdir -p "$(dirname "${dest}")"
   echo "[INFO] Fetching ${path}..."
-  curl -fsSL "${REPO_RAW}/${path}" -o "${dest}"
+  curl -fsSL "${REPO_RAW}/${path}?${CACHEBUST}" -o "${dest}"
   chmod +x "${dest}" 2>/dev/null || true
 }
 
