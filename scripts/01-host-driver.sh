@@ -51,7 +51,7 @@ fi
 
 log "Installing build dependencies..."
 apt update
-apt install -y build-essential dkms "pve-headers-$(uname -r)" proxmox-default-headers wget
+apt install -y build-essential dkms "proxmox-headers-$(uname -r)" proxmox-default-headers wget
 
 log "Configuring driver blacklist..."
 BLACKLIST="/etc/modprobe.d/blacklist-gpu.conf"
@@ -64,10 +64,23 @@ options nova modeset=0
 EOF
 log_ok "Blacklist written to ${BLACKLIST}"
 
-if ! lsmod | grep -qE '^(nouveau|nova)'; then
-  log_ok "Conflicting modules not currently loaded."
+# Also write the nvidia-installer style file to be extra sure
+mkdir -p /usr/lib/modprobe.d
+cat > /usr/lib/modprobe.d/nvidia-installer-disable-nouveau.conf <<'EOF'
+blacklist nouveau
+options nouveau modeset=0
+EOF
+
+if lsmod | grep -qE '^(nouveau|nova)'; then
+  log_warn "nouveau/nova is currently loaded."
+  log "Rebuilding initramfs so the blacklist takes effect..."
+  update-initramfs -u -k all || log_warn "update-initramfs returned non-zero"
+  log_error "Nouveau is loaded. A reboot is required before the NVIDIA driver can be installed."
+  log "Please reboot the host, then re-run the same bootstrap command:"
+  log "  curl -fsSL \"https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/bootstrap.sh?\$(date +%s)\" | bash"
+  exit 1
 else
-  log_warn "nouveau or nova is loaded. A reboot will be required after this script."
+  log_ok "Conflicting modules not currently loaded."
 fi
 
 update-initramfs -u -k all || log_warn "update-initramfs returned non-zero (continuing)"
@@ -107,6 +120,3 @@ dkms status || true
 ls -l /dev/nvidia* 2>/dev/null || log_warn "No /dev/nvidia* nodes visible yet (may appear after reboot)"
 
 log_ok "Host driver installation finished."
-if lsmod | grep -qE '^(nouveau|nova)'; then
-  log_warn "Reboot the host to fully unload conflicting modules, then re-run this script if needed."
-fi
