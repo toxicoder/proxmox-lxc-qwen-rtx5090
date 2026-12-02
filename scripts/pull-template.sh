@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pull the pre-built LXC template from GHCR and place it in Proxmox template storage
-# Usage: bash scripts/pull-template.sh [tag] [storage]
+# Usage: curl -fsSL .../scripts/pull-template.sh | bash -s -- [tag] [storage]
 set -euo pipefail
 
 TAG="${1:-latest}"
@@ -10,10 +10,11 @@ TEMPLATE_NAME="proxmox-lxc-qwen-rtx5090.tar.zst"
 DEST="/var/lib/vz/template/cache"
 
 if ! command -v oras >/dev/null 2>&1; then
-  echo "[ERROR] oras is required. Install it first:" >&2
-  echo "  curl -LO https://github.com/oras-project/oras/releases/latest/download/oras_1.2.0_linux_amd64.tar.gz" >&2
-  echo "  tar -xzf oras_1.2.0_linux_amd64.tar.gz -C /usr/local/bin oras" >&2
-  exit 1
+  echo "[INFO] Installing oras..."
+  curl -fsSL -o /tmp/oras.tar.gz https://github.com/oras-project/oras/releases/download/v1.2.0/oras_1.2.0_linux_amd64.tar.gz
+  tar -xzf /tmp/oras.tar.gz -C /usr/local/bin oras
+  chmod +x /usr/local/bin/oras
+  rm -f /tmp/oras.tar.gz
 fi
 
 echo "[INFO] Pulling ${REPO}:${TAG}..."
@@ -25,9 +26,9 @@ if [[ ! -f "${TEMPLATE_NAME}" ]]; then
 fi
 
 echo "[INFO] Moving template to Proxmox cache..."
-sudo mkdir -p "${DEST}"
-sudo mv "${TEMPLATE_NAME}" "${DEST}/"
-sudo chown root:root "${DEST}/${TEMPLATE_NAME}"
+mkdir -p "${DEST}"
+mv "${TEMPLATE_NAME}" "${DEST}/"
+chown root:root "${DEST}/${TEMPLATE_NAME}"
 
 echo "[OK] Template available at ${DEST}/${TEMPLATE_NAME}"
 echo "Create a container with:"

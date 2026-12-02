@@ -11,40 +11,43 @@ Reproducible, idempotent setup for running an LXC container on Proxmox VE that s
 - Robust error handling and early exits
 - Pinned driver version (easy to override)
 - Device passthrough via modern `pct set --devN`
+- Zero-dependency host bootstrap via `curl`
 - Ready-to-use LXC template published as an OCI artifact to GHCR
 
-## Quick Start (from source)
+## Zero-Dependency Host Bootstrap (recommended)
+
+On a fresh Proxmox host you only need `curl` (already present):
 
 ```bash
-# On the Proxmox host
-git clone https://github.com/toxicoder/proxmox-lxc-qwen-rtx5090.git
-cd proxmox-lxc-qwen-rtx5090
+# Default CTID 200, storage local-lvm
+curl -fsSL https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/bootstrap.sh | bash
 
-bash scripts/01-host-driver.sh
-bash scripts/02-create-lxc.sh 200 local-zfs   # choose your CTID and storage
+# Or specify CTID and storage
+curl -fsSL https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/bootstrap.sh | bash -s -- 201 local-zfs
+```
 
-# Inside the container
+This will:
+1. Install the NVIDIA driver on the host
+2. Create and configure the LXC with GPU device passthrough
+
+### Inside the container
+
+```bash
 pct enter 200
-bash /opt/scripts/03-container-userspace.sh   # or copy scripts in
-bash /opt/scripts/04-install-vllm.sh
+curl -fsSL https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/03-container-userspace.sh | bash
+curl -fsSL https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/04-install-vllm.sh | bash
 ```
 
 ## Using the Pre-built Template (OCI)
 
-A pre-built LXC template is published to GitHub Container Registry on every tag.
-
 ```bash
-# Install oras if needed, then:
-bash scripts/pull-template.sh latest
-# Template lands in /var/lib/vz/template/cache/
+curl -fsSL https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/pull-template.sh | bash -s -- latest
 ```
-
-Then create a container normally with `pct create` using `local:vztmpl/proxmox-lxc-qwen-rtx5090.tar.zst`.
 
 ## Overriding the Driver Version
 
 ```bash
-DRIVER_VERSION=620.70.10 bash scripts/01-host-driver.sh
+DRIVER_VERSION=620.70.10 curl -fsSL https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/01-host-driver.sh | bash
 ```
 
 ## Making a Template
