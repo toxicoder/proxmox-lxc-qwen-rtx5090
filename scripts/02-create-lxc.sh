@@ -29,6 +29,7 @@ CTID="${1:?Usage: $0 <CTID> [STORAGE]}"
 STORAGE="${2:-local-lvm}"
 TEMPLATE_NAME="ubuntu-24.04-standard_24.04-2_amd64.tar.zst"
 HOSTNAME="qwen-5090"
+CONF="/etc/pve/lxc/${CTID}.conf"
 
 log "Configuring LXC ${CTID} (storage=${STORAGE})"
 
@@ -66,17 +67,10 @@ fi
 
 log "Setting GPU device passthrough (only existing nodes)..."
 
-# Clear any previous dev entries first (idempotent)
-pct set "${CTID}" --delete dev0 2>/dev/null || true
-pct set "${CTID}" --delete dev1 2>/dev/null || true
-pct set "${CTID}" --delete dev2 2>/dev/null || true
-pct set "${CTID}" --delete dev3 2>/dev/null || true
-pct set "${CTID}" --delete dev4 2>/dev/null || true
-pct set "${CTID}" --delete dev5 2>/dev/null || true
-pct set "${CTID}" --delete dev6 2>/dev/null || true
-pct set "${CTID}" --delete dev7 2>/dev/null || true
-pct set "${CTID}" --delete dev8 2>/dev/null || true
-pct set "${CTID}" --delete dev9 2>/dev/null || true
+# Clear previous dev entries
+for i in $(seq 0 15); do
+  pct set "${CTID}" --delete "dev${i}" 2>/dev/null || true
+done
 
 idx=0
 add_dev() {
@@ -96,7 +90,6 @@ add_dev /dev/nvidia-uvm
 add_dev /dev/nvidia-uvm-tools
 add_dev /dev/nvidia-modeset
 
-# Optional nvidia-caps
 if compgen -G "/dev/nvidia-caps/*" > /dev/null; then
   for cap in /dev/nvidia-caps/*; do
     add_dev "${cap}"
@@ -109,14 +102,28 @@ fi
 
 log_ok "Mapped ${idx} device node(s)."
 
+# Critical for unprivileged LXC: cgroup device allow rules
+log "Adding cgroup2 device allow rules to ${CONF}..."
+{
+  echo "lxc.cgroup2.devices.allow: c 195:* rwm"
+  echo "lxc.cgroup2.devices.allow: c 507:* rwm"
+  echo "lxc.cgroup2.devices.allow: c 510:* rwm"
+  echo "lxc.apparmor.profile: unconfined"
+} >> "${CONF}"
+
+# Deduplicate the lines we just added
+sort -u "${CONF}" -o "${CONF}"
+
+log_ok "cgroup rules written."
+
 STATUS=$(pct status "${CTID}" | awk '{print $2}')
 if [[ "${STATUS}" != "running" ]]; then
   log "Starting container..."
   pct start "${CTID}" || die "Failed to start container"
 else
-  log "Container already running."
+  log "Container already running. Restart recommended after config change."
 fi
 
 log_ok "LXC ${CTID} is ready."
 log "Enter with: pct enter ${CTID}"
-log "Then run the container scripts via curl."
+log "Then verify with: nvidia-smi"
