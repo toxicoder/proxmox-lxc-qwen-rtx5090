@@ -16,6 +16,7 @@ PORT="${PORT:-8000}"
 VENV="${VENV:-/opt/vllm-venv}"
 MAX_LEN="${MAX_LEN:-32768}"
 GPU_UTIL="${GPU_UTIL:-0.90}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-64}"
 
 if [[ ! -d "${VENV}" ]]; then
   die "Virtualenv not found at ${VENV}. Run 04-install-vllm.sh first."
@@ -30,13 +31,14 @@ source "${VENV}/bin/activate"
 
 log "Starting vLLM on 0.0.0.0:${PORT}"
 log "Model: ${MODEL} (NVFP4)"
-log "Max context: ${MAX_LEN}  GPU util: ${GPU_UTIL}"
+log "Max context: ${MAX_LEN}  GPU util: ${GPU_UTIL}  max-num-seqs: ${MAX_NUM_SEQS}"
 
 exec vllm serve "${MODEL}" \
   --host 0.0.0.0 \
   --port "${PORT}" \
   --gpu-memory-utilization "${GPU_UTIL}" \
   --max-model-len "${MAX_LEN}" \
+  --max-num-seqs "${MAX_NUM_SEQS}" \
   --kv-cache-dtype fp8 \
   --enable-chunked-prefill \
   --enable-prefix-caching \
