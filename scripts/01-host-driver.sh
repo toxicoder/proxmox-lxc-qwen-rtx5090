@@ -1,8 +1,32 @@
 #!/usr/bin/env bash
 # Install NVIDIA driver on the Proxmox host (idempotent, safe to re-run)
 set -euo pipefail
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${SCRIPT_DIR}/lib/common.sh"
+
+# Self-contained logging (works even if common.sh is missing)
+log()      { echo -e "\033[0;34m[INFO]\033[0m $*"; }
+log_ok()   { echo -e "\033[0;32m[OK]\033[0m $*"; }
+log_warn() { echo -e "\033[1;33m[WARN]\033[0m $*" >&2; }
+log_error(){ echo -e "\033[0;31m[ERROR]\033[0m $*" >&2; }
+die()      { log_error "$*"; exit 1; }
+
+require_root() {
+  if [[ $EUID -ne 0 ]]; then
+    die "This script must be run as root."
+  fi
+}
+
+command_exists() {
+  command -v "$1" >/dev/null 2>&1
+}
+
+# Prefer sourced common.sh when available (normal execution)
+if [[ -n "${BASH_SOURCE[0]:-}" ]]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  if [[ -f "${SCRIPT_DIR}/lib/common.sh" ]]; then
+    # shellcheck source=lib/common.sh
+    source "${SCRIPT_DIR}/lib/common.sh"
+  fi
+fi
 
 require_root
 
@@ -14,7 +38,6 @@ RUNFILE="${INSTALL_DIR}/NVIDIA-Linux-x86_64-${DRIVER_VERSION}.run"
 log "Starting host NVIDIA driver install (version ${DRIVER_VERSION})"
 log "Running kernel: $(uname -r)"
 
-# Check if already installed at the desired version
 if command_exists nvidia-smi; then
   CURRENT=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1 || true)
   if [[ "${CURRENT}" == "${DRIVER_VERSION}" ]]; then

@@ -2,8 +2,27 @@
 # Create (or update) an LXC with RTX 5090 device passthrough. Idempotent.
 # Usage: bash scripts/02-create-lxc.sh <CTID> [STORAGE]
 set -euo pipefail
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${SCRIPT_DIR}/lib/common.sh"
+
+# Self-contained logging
+log()      { echo -e "\033[0;34m[INFO]\033[0m $*"; }
+log_ok()   { echo -e "\033[0;32m[OK]\033[0m $*"; }
+log_warn() { echo -e "\033[1;33m[WARN]\033[0m $*" >&2; }
+log_error(){ echo -e "\033[0;31m[ERROR]\033[0m $*" >&2; }
+die()      { log_error "$*"; exit 1; }
+
+require_root() {
+  if [[ $EUID -ne 0 ]]; then
+    die "This script must be run as root."
+  fi
+}
+
+if [[ -n "${BASH_SOURCE[0]:-}" ]]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  if [[ -f "${SCRIPT_DIR}/lib/common.sh" ]]; then
+    # shellcheck source=lib/common.sh
+    source "${SCRIPT_DIR}/lib/common.sh"
+  fi
+fi
 
 require_root
 
@@ -14,7 +33,6 @@ HOSTNAME="qwen-5090"
 
 log "Configuring LXC ${CTID} (storage=${STORAGE})"
 
-# Ensure template exists (Proxmox will refuse if missing)
 if ! pveam list local | grep -q "${TEMPLATE_NAME}"; then
   log_warn "Template ${TEMPLATE_NAME} not found in local."
   log "Available templates:"
@@ -41,7 +59,6 @@ else
   log_ok "Container created."
 fi
 
-# Device passthrough (idempotent: pct set overwrites)
 log "Setting GPU device passthrough..."
 pct set "${CTID}" --dev0 path=/dev/nvidia0,mode=0666
 pct set "${CTID}" --dev1 path=/dev/nvidiactl,mode=0666
@@ -49,7 +66,6 @@ pct set "${CTID}" --dev2 path=/dev/nvidia-uvm,mode=0666
 pct set "${CTID}" --dev3 path=/dev/nvidia-uvm-tools,mode=0666
 pct set "${CTID}" --dev4 path=/dev/nvidia-modeset,mode=0666
 
-# Optional nvidia-caps
 idx=5
 if compgen -G "/dev/nvidia-caps/*" > /dev/null; then
   for cap in /dev/nvidia-caps/*; do
@@ -59,7 +75,6 @@ if compgen -G "/dev/nvidia-caps/*" > /dev/null; then
   log_ok "Added nvidia-caps devices."
 fi
 
-# Start if not running
 STATUS=$(pct status "${CTID}" | awk '{print $2}')
 if [[ "${STATUS}" != "running" ]]; then
   log "Starting container..."
@@ -70,4 +85,4 @@ fi
 
 log_ok "LXC ${CTID} is ready."
 log "Enter with: pct enter ${CTID}"
-log "Then run scripts/03-container-userspace.sh inside the container."
+log "Then run the container scripts via curl."

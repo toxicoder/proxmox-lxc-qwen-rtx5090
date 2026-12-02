@@ -10,9 +10,16 @@ set -euo pipefail
 REPO_RAW="https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main"
 CTID="${1:-200}"
 STORAGE="${2:-local-lvm}"
+WORKDIR="$(mktemp -d /tmp/pve-qwen-bootstrap.XXXXXX)"
+
+cleanup() {
+  rm -rf "${WORKDIR}"
+}
+trap cleanup EXIT
 
 echo "[INFO] Proxmox LXC + RTX 5090 bootstrap"
 echo "[INFO] CTID=${CTID} STORAGE=${STORAGE}"
+echo "[INFO] Working directory: ${WORKDIR}"
 
 if ! command -v curl >/dev/null 2>&1; then
   echo "[ERROR] curl is required." >&2
@@ -26,14 +33,23 @@ fi
 
 fetch() {
   local path="$1"
-  curl -fsSL "${REPO_RAW}/${path}"
+  local dest="${WORKDIR}/${path}"
+  mkdir -p "$(dirname "${dest}")"
+  echo "[INFO] Fetching ${path}..."
+  curl -fsSL "${REPO_RAW}/${path}" -o "${dest}"
+  chmod +x "${dest}" 2>/dev/null || true
 }
 
+# Download everything needed so relative sources work
+fetch scripts/lib/common.sh
+fetch scripts/01-host-driver.sh
+fetch scripts/02-create-lxc.sh
+
 echo "[INFO] Step 1/2: Installing host NVIDIA driver..."
-fetch scripts/01-host-driver.sh | bash
+bash "${WORKDIR}/scripts/01-host-driver.sh"
 
 echo "[INFO] Step 2/2: Creating LXC with GPU passthrough..."
-fetch scripts/02-create-lxc.sh | bash -s -- "${CTID}" "${STORAGE}"
+bash "${WORKDIR}/scripts/02-create-lxc.sh" "${CTID}" "${STORAGE}"
 
 echo
 echo "[OK] Bootstrap complete."
