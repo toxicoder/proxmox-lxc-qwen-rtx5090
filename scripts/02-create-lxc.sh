@@ -32,11 +32,14 @@ HOSTNAME="qwen-5090"
 
 log "Configuring LXC ${CTID} (storage=${STORAGE})"
 
+# Ensure template is downloaded
 if ! pveam list local | grep -q "${TEMPLATE_NAME}"; then
-  log_warn "Template ${TEMPLATE_NAME} not found in local."
-  log "Available templates:"
-  pveam available | grep ubuntu-24.04 || true
-  die "Please download a Ubuntu 24.04 template first: pveam download local ${TEMPLATE_NAME}"
+  log "Template ${TEMPLATE_NAME} not present locally. Downloading..."
+  pveam update || log_warn "pveam update returned non-zero"
+  pveam download local "${TEMPLATE_NAME}" || die "Failed to download template ${TEMPLATE_NAME}"
+  log_ok "Template downloaded."
+else
+  log_ok "Template ${TEMPLATE_NAME} already present."
 fi
 
 if pct status "${CTID}" >/dev/null 2>&1; then
