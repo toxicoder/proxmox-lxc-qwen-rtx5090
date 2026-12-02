@@ -4,6 +4,20 @@ Reproducible, idempotent setup for running an LXC container on Proxmox VE that s
 
 **Tested against:** Proxmox kernel `7.0.14-31-pve` and NVIDIA driver R620 (620.85.02).
 
+## Key Paths & Endpoints
+
+| Item | Value |
+|------|-------|
+| **API Port** | **8000** (OpenAI-compatible) |
+| API Base URL | `http://<container-ip>:8000` |
+| Chat endpoint | `http://<container-ip>:8000/v1/chat/completions` |
+| Health check | `http://<container-ip>:8000/health` |
+| Model weights | `/models/Qwen3.8-27B-NVFP4` |
+| Launch script | `/opt/launch-vllm.sh` |
+| Virtualenv | `/opt/vllm-venv` |
+| Systemd service | `qwen-vllm` |
+| Default CTID | `200` |
+
 ## Features
 
 - Idempotent scripts (safe to re-run)
@@ -47,6 +61,15 @@ The last command installs a systemd service (`qwen-vllm`) that starts the model 
 systemctl status qwen-vllm
 journalctl -u qwen-vllm -f
 systemctl restart qwen-vllm
+```
+
+## Quick API Test
+
+Once the container is running and the service is up:
+
+```bash
+# From the host or another machine on the network
+curl http://<container-ip>:8000/v1/models
 ```
 
 ## Using the Pre-built Template (OCI)
