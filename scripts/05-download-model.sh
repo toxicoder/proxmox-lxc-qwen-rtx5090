@@ -26,25 +26,29 @@ if [[ ! -d "${VENV}" ]]; then
   die "Virtualenv not found at ${VENV}. Run 04-install-vllm.sh first."
 fi
 
-log "Activating venv and ensuring huggingface_hub CLI is available..."
+log "Activating venv and ensuring huggingface_hub is current..."
 # shellcheck disable=SC1091
 source "${VENV}/bin/activate"
 pip install -q --upgrade huggingface_hub
 
-# Prefer the modern 'hf' CLI; fall back to huggingface-cli if present
-if command -v hf >/dev/null 2>&1; then
+# Explicitly prefer the modern 'hf' entry point
+HF_CMD=""
+if [[ -x "${VENV}/bin/hf" ]]; then
+  HF_CMD="${VENV}/bin/hf"
+elif command -v hf >/dev/null 2>&1; then
   HF_CMD="hf"
+elif [[ -x "${VENV}/bin/huggingface-cli" ]]; then
+  HF_CMD="${VENV}/bin/huggingface-cli"
 elif command -v huggingface-cli >/dev/null 2>&1; then
   HF_CMD="huggingface-cli"
 else
-  die "Neither 'hf' nor 'huggingface-cli' is available after installing huggingface_hub."
+  die "No Hugging Face CLI found (tried hf and huggingface-cli)."
 fi
 
 mkdir -p "${MODEL_DIR}"
 
-log "Downloading model ${MODEL_ID} to ${MODEL_DIR}/${LOCAL_NAME} using ${HF_CMD}..."
-"${HF_CMD}" download "${MODEL_ID}" \
-  --local-dir "${MODEL_DIR}/${LOCAL_NAME}"
+log "Downloading ${MODEL_ID} → ${MODEL_DIR}/${LOCAL_NAME} via ${HF_CMD}"
+"${HF_CMD}" download "${MODEL_ID}" --local-dir "${MODEL_DIR}/${LOCAL_NAME}"
 
-log_ok "Model downloaded to ${MODEL_DIR}/${LOCAL_NAME}"
-log "Set MODEL=${MODEL_DIR}/${LOCAL_NAME} when launching vLLM."
+log_ok "Model ready at ${MODEL_DIR}/${LOCAL_NAME}"
+log "Launch with: MODEL=${MODEL_DIR}/${LOCAL_NAME} /opt/launch-vllm.sh"
