@@ -14,6 +14,11 @@ if [[ $EUID -ne 0 ]]; then
   die "Run as root."
 fi
 
+# Refuse to run on the Proxmox host
+if [[ -f /etc/pve/version ]] || command -v pveversion >/dev/null 2>&1; then
+  die "This script must be run INSIDE the LXC, not on the Proxmox host."
+fi
+
 VENV="/opt/vllm-venv"
 
 log "Installing system packages..."

@@ -13,6 +13,7 @@ Reproducible, idempotent setup for running an LXC container on Proxmox VE that s
 - Device passthrough via modern `pct set --devN` (only existing nodes)
 - Zero-dependency host bootstrap via `curl`
 - All scripts are fully pipe-safe under `set -u`
+- Container scripts refuse to run on the Proxmox host
 - Ready-to-use LXC template published as an OCI artifact to GHCR
 
 ## Zero-Dependency Host Bootstrap (recommended)
@@ -32,15 +33,25 @@ This will:
 2. Download the Ubuntu 24.04 template if needed
 3. Create and configure the LXC with GPU device passthrough
 
-### Inside the container
+## Inside the Container (important)
+
+**Do not chain commands after `pct enter`.** If the container is not running, `pct enter` fails and the following commands would run on the host.
+
+Correct sequence:
 
 ```bash
+# 1. Make sure the container is running
 pct start 200
+
+# 2. Enter the container (you will get a new shell prompt)
 pct enter 200
 
+# 3. Now you are inside the container. Run the setup scripts:
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/03-container-userspace.sh?$(date +%s)" | bash
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/04-install-vllm.sh?$(date +%s)" | bash
 ```
+
+The container scripts will refuse to run if they detect they are on the Proxmox host.
 
 ## Using the Pre-built Template (OCI)
 
