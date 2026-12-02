@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Download a Qwen 27B model into the container.
+# Download the optimal Qwen 27B NVFP4 model for RTX 5090.
 # Fully safe under set -u. Run INSIDE the LXC.
-# This is a fresh filename to bypass GitHub raw CDN cache.
 set -euo pipefail
 
 log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
@@ -20,8 +19,9 @@ fi
 
 VENV="${VENV:-/opt/vllm-venv}"
 MODEL_DIR="${MODEL_DIR:-/models}"
-MODEL_ID="${MODEL_ID:-Qwen/Qwen3-27B-Instruct}"
-LOCAL_NAME="${LOCAL_NAME:-Qwen3-27B}"
+# Official NVIDIA ModelOpt NVFP4 of Qwen3.8-27B — best quality/speed fit for 32GB RTX 5090
+MODEL_ID="${MODEL_ID:-nvidia/Qwen3.8-27B-NVFP4}"
+LOCAL_NAME="${LOCAL_NAME:-Qwen3.8-27B-NVFP4}"
 
 if [[ ! -d "${VENV}" ]]; then
   die "Virtualenv not found at ${VENV}. Run 04-install-vllm.sh first."
@@ -32,7 +32,6 @@ log "Activating venv and ensuring huggingface_hub is current..."
 source "${VENV}/bin/activate"
 pip install -q --upgrade huggingface_hub
 
-# Explicitly prefer the modern 'hf' entry point
 HF_CMD=""
 if [[ -x "${VENV}/bin/hf" ]]; then
   HF_CMD="${VENV}/bin/hf"
@@ -48,7 +47,8 @@ fi
 
 mkdir -p "${MODEL_DIR}"
 
-log "Downloading ${MODEL_ID} → ${MODEL_DIR}/${LOCAL_NAME} via ${HF_CMD}"
+log "Downloading optimal model ${MODEL_ID} → ${MODEL_DIR}/${LOCAL_NAME}"
+log "(NVIDIA ModelOpt NVFP4, ~20-22GB, designed for Blackwell / RTX 5090)"
 "${HF_CMD}" download "${MODEL_ID}" --local-dir "${MODEL_DIR}/${LOCAL_NAME}"
 
 log_ok "Model ready at ${MODEL_DIR}/${LOCAL_NAME}"

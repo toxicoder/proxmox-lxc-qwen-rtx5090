@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Launch vLLM serving. Run INSIDE the LXC.
-# Usage: MODEL=/models/Qwen3-27B bash launch-vllm.sh
+# Launch vLLM serving the NVIDIA Qwen3.8-27B-NVFP4 model.
+# Run INSIDE the LXC.
 set -euo pipefail
 
 log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
@@ -11,25 +11,25 @@ if [[ -f /etc/pve/version ]] || command -v pveversion >/dev/null 2>&1; then
   die "This script must be run INSIDE the LXC, not on the Proxmox host."
 fi
 
-MODEL="${MODEL:-/models/Qwen3-27B}"
+MODEL="${MODEL:-/models/Qwen3.8-27B-NVFP4}"
 PORT="${PORT:-8000}"
 VENV="${VENV:-/opt/vllm-venv}"
 MAX_LEN="${MAX_LEN:-32768}"
-GPU_UTIL="${GPU_UTIL:-0.92}"
+GPU_UTIL="${GPU_UTIL:-0.90}"
 
 if [[ ! -d "${VENV}" ]]; then
   die "Virtualenv not found at ${VENV}. Run 04-install-vllm.sh first."
 fi
 
 if [[ ! -d "${MODEL}" && ! -f "${MODEL}" ]]; then
-  die "Model path does not exist: ${MODEL}\nRun 05-download-model.sh or set MODEL= to a valid path."
+  die "Model path does not exist: ${MODEL}\nRun the download script first."
 fi
 
 # shellcheck disable=SC1091
 source "${VENV}/bin/activate"
 
 log "Starting vLLM on 0.0.0.0:${PORT}"
-log "Model: ${MODEL}"
+log "Model: ${MODEL} (NVFP4)"
 log "Max context: ${MAX_LEN}  GPU util: ${GPU_UTIL}"
 
 exec vllm serve "${MODEL}" \
@@ -37,6 +37,7 @@ exec vllm serve "${MODEL}" \
   --port "${PORT}" \
   --gpu-memory-utilization "${GPU_UTIL}" \
   --max-model-len "${MAX_LEN}" \
+  --kv-cache-dtype fp8 \
   --enable-chunked-prefill \
   --enable-prefix-caching \
   --reasoning-parser qwen3 \
