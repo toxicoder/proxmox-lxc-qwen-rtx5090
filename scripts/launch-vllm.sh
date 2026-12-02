@@ -14,9 +14,9 @@ fi
 MODEL="${MODEL:-/models/Qwen3.8-27B-NVFP4}"
 PORT="${PORT:-8000}"
 VENV="${VENV:-/opt/vllm-venv}"
-MAX_LEN="${MAX_LEN:-32768}"
+MAX_LEN="${MAX_LEN:-131072}"
 GPU_UTIL="${GPU_UTIL:-0.90}"
-MAX_NUM_SEQS="${MAX_NUM_SEQS:-64}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-32}"
 
 if [[ ! -d "${VENV}" ]]; then
   die "Virtualenv not found at ${VENV}. Run 04-install-vllm.sh first."
