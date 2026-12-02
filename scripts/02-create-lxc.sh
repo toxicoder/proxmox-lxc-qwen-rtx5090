@@ -64,21 +64,50 @@ else
   log_ok "Container created."
 fi
 
-log "Setting GPU device passthrough..."
-pct set "${CTID}" --dev0 path=/dev/nvidia0,mode=0666
-pct set "${CTID}" --dev1 path=/dev/nvidiactl,mode=0666
-pct set "${CTID}" --dev2 path=/dev/nvidia-uvm,mode=0666
-pct set "${CTID}" --dev3 path=/dev/nvidia-uvm-tools,mode=0666
-pct set "${CTID}" --dev4 path=/dev/nvidia-modeset,mode=0666
+log "Setting GPU device passthrough (only existing nodes)..."
 
-idx=5
+# Clear any previous dev entries first (idempotent)
+pct set "${CTID}" --delete dev0 2>/dev/null || true
+pct set "${CTID}" --delete dev1 2>/dev/null || true
+pct set "${CTID}" --delete dev2 2>/dev/null || true
+pct set "${CTID}" --delete dev3 2>/dev/null || true
+pct set "${CTID}" --delete dev4 2>/dev/null || true
+pct set "${CTID}" --delete dev5 2>/dev/null || true
+pct set "${CTID}" --delete dev6 2>/dev/null || true
+pct set "${CTID}" --delete dev7 2>/dev/null || true
+pct set "${CTID}" --delete dev8 2>/dev/null || true
+pct set "${CTID}" --delete dev9 2>/dev/null || true
+
+idx=0
+add_dev() {
+  local path="$1"
+  if [[ -e "${path}" ]]; then
+    log "  Mapping ${path} -> dev${idx}"
+    pct set "${CTID}" --dev${idx} path="${path}",mode=0666
+    ((idx++))
+  else
+    log_warn "  Skipping ${path} (does not exist)"
+  fi
+}
+
+add_dev /dev/nvidia0
+add_dev /dev/nvidiactl
+add_dev /dev/nvidia-uvm
+add_dev /dev/nvidia-uvm-tools
+add_dev /dev/nvidia-modeset
+
+# Optional nvidia-caps
 if compgen -G "/dev/nvidia-caps/*" > /dev/null; then
   for cap in /dev/nvidia-caps/*; do
-    pct set "${CTID}" --dev${idx} path="${cap}",mode=0666
-    ((idx++))
+    add_dev "${cap}"
   done
-  log_ok "Added nvidia-caps devices."
 fi
+
+if [[ $idx -eq 0 ]]; then
+  die "No NVIDIA device nodes were found. Is the driver loaded?"
+fi
+
+log_ok "Mapped ${idx} device node(s)."
 
 STATUS=$(pct status "${CTID}" | awk '{print $2}')
 if [[ "${STATUS}" != "running" ]]; then
