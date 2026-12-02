@@ -9,6 +9,7 @@ Reproducible, idempotent setup for running an LXC container on Proxmox VE that s
 | Item | Value |
 |------|-------|
 | **API Port** | **8000** (OpenAI-compatible) |
+| **Default Context Length** | **131,072 tokens (128k)** |
 | API Base URL | `http://<container-ip>:8000` |
 | Chat endpoint | `http://<container-ip>:8000/v1/chat/completions` |
 | Health check | `http://<container-ip>:8000/health` |
@@ -31,6 +32,7 @@ Reproducible, idempotent setup for running an LXC container on Proxmox VE that s
 - End-to-end: driver → container → userspace → vLLM → model download → serving
 - **Auto-starts the model server on container boot** (systemd)
 - Shell access remains fully available via `pct enter`
+- Default context length: **128k** (native max is 262k)
 - Ready-to-use LXC template published as an OCI artifact to GHCR
 
 ## 1. Host Bootstrap
