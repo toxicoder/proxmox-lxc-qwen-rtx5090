@@ -7,7 +7,7 @@
 #   curl -fsSL .../bootstrap.sh | bash -s -- 200 local-zfs
 set -euo pipefail
 
-CACHEBUST="$(date +%s)"
+CACHEBUST="$(date +%s)-$RANDOM"
 REPO_RAW="https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main"
 CTID="${1:-200}"
 STORAGE="${2:-local-lvm}"
@@ -37,7 +37,8 @@ fetch() {
   local dest="${WORKDIR}/${path}"
   mkdir -p "$(dirname "${dest}")"
   echo "[INFO] Fetching ${path}..."
-  curl -fsSL "${REPO_RAW}/${path}?${CACHEBUST}" -o "${dest}"
+  curl -fsSL -H "Cache-Control: no-cache" -H "Pragma: no-cache" \
+    "${REPO_RAW}/${path}?cb=${CACHEBUST}" -o "${dest}"
   chmod +x "${dest}" 2>/dev/null || true
 }
 

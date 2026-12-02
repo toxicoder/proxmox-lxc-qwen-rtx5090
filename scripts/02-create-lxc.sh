@@ -34,10 +34,13 @@ log "Configuring LXC ${CTID} (storage=${STORAGE})"
 
 # Ensure template is downloaded
 if ! pveam list local | grep -q "${TEMPLATE_NAME}"; then
-  log "Template ${TEMPLATE_NAME} not present locally. Downloading..."
-  pveam update || log_warn "pveam update returned non-zero"
-  pveam download local "${TEMPLATE_NAME}" || die "Failed to download template ${TEMPLATE_NAME}"
-  log_ok "Template downloaded."
+  log "Template ${TEMPLATE_NAME} not present locally. Downloading now..."
+  pveam update || log_warn "pveam update returned non-zero (continuing)"
+  if pveam download local "${TEMPLATE_NAME}"; then
+    log_ok "Template downloaded successfully."
+  else
+    die "Failed to download template. Try manually: pveam download local ${TEMPLATE_NAME}"
+  fi
 else
   log_ok "Template ${TEMPLATE_NAME} already present."
 fi
