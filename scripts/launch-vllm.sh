@@ -29,9 +29,15 @@ fi
 # shellcheck disable=SC1091
 source "${VENV}/bin/activate"
 
+# Avoid FlashInfer JIT compilation (needs nvcc / CUDA toolkit)
+export VLLM_ATTENTION_BACKEND="${VLLM_ATTENTION_BACKEND:-FLASH_ATTN}"
+export VLLM_USE_FLASHINFER_SAMPLER=0
+export VLLM_USE_FLASHINFER=0
+
 log "Starting vLLM on 0.0.0.0:${PORT}"
 log "Model: ${MODEL} (NVFP4)"
 log "Max context: ${MAX_LEN}  GPU util: ${GPU_UTIL}  max-num-seqs: ${MAX_NUM_SEQS}"
+log "Attention backend: ${VLLM_ATTENTION_BACKEND}"
 
 exec vllm serve "${MODEL}" \
   --host 0.0.0.0 \
