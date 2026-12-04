@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Download a model into the container.
-# Usage: ./05c-download-model.sh [qwen3.8-27b-nvfp4 | qwen4-35b-a3b]
+# Usage: ./05c-download-model.sh [qwen3.8-27b-nvfp4 | qwen4-35b-a3b-nvfp4 | qwen4-35b-a3b-gguf]
 # Default: qwen3.8-27b-nvfp4
 # Fully safe under set -u. Run INSIDE the LXC.
 set -euo pipefail
@@ -29,16 +29,22 @@ case "${MODEL}" in
     LOCAL_NAME="Qwen3.8-27B-NVFP4"
     log "Using NVIDIA ModelOpt NVFP4 Qwen3.8-27B (~20-22GB, optimal for RTX 5090)"
     ;;
-  qwen4-35b-a3b)
-    # Unsloth UD-Q4_K_XL is ~36GB; may need reduced context or partial offload on 32GB VRAM.
-    # Official FP8 is larger (~40GB weights). Prefer GGUF for consumer cards or use vLLM offload.
+  qwen4-35b-a3b-nvfp4)
+    MODEL_ID="RadixArk/Qwen4-35B-A3B-NVFP4"
+    LOCAL_NAME="Qwen4-35B-A3B-NVFP4"
+    log "Using RadixArk NVFP4 Qwen4-35B-A3B (best option for RTX 5090)."
+    log "Experts stay on GPU; PLE (n-gram) table is offloaded to host RAM."
+    log "Reported ~512 tok/s with SGLang + DFlash2."
+    ;;
+  qwen4-35b-a3b-gguf)
     MODEL_ID="unsloth/Qwen4-35B-A3B-GGUF"
     LOCAL_NAME="Qwen4-35B-A3B-UD-Q4_K_XL"
     QUANT="UD-Q4_K_XL"
-    log "Using Unsloth Dynamic GGUF Qwen4-35B-A3B (${QUANT}). Note: ~36GB, tight on 32GB RTX 5090 — consider lower quant or CPU offload."
+    log "Using Unsloth Dynamic GGUF Qwen4-35B-A3B (${QUANT})."
+    log "Good llama.cpp fallback (~175-220 tok/s with MTP). Prefer NVFP4 for vLLM/SGLang."
     ;;
   *)
-    die "Unknown model: ${MODEL}. Choose: qwen3.8-27b-nvfp4 | qwen4-35b-a3b"
+    die "Unknown model: ${MODEL}. Choose: qwen3.8-27b-nvfp4 | qwen4-35b-a3b-nvfp4 | qwen4-35b-a3b-gguf"
     ;;
 esac
 
@@ -66,7 +72,7 @@ fi
 
 mkdir -p "${MODEL_DIR}"
 
-if [[ "${MODEL}" == "qwen4-35b-a3b" ]]; then
+if [[ "${MODEL}" == "qwen4-35b-a3b-gguf" ]]; then
   log "Downloading ${MODEL_ID} (${QUANT}) → ${MODEL_DIR}"
   "${HF_CMD}" download "${MODEL_ID}" --include "*${QUANT}*.gguf" --local-dir "${MODEL_DIR}"
 else
@@ -75,4 +81,5 @@ else
 fi
 
 log_ok "Model ready."
-log "Launch with: MODEL=${MODEL_DIR}/... /opt/launch-vllm.sh (adjust for GGUF if needed)"
+log "Launch with: MODEL=${MODEL_DIR}/${LOCAL_NAME} /opt/launch-vllm.sh"
+log "For Qwen4 NVFP4, see README for recommended vLLM / SGLang flags."
