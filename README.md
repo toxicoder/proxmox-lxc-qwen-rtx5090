@@ -1,6 +1,6 @@
 # Proxmox LXC for Serving Qwen models on RTX 5090
 
-Reproducible, idempotent setup for running an LXC container on Proxmox VE that serves Qwen 3.x / Qwen3.8-27B (NVFP4) or Qwen4-35B-A3B on an NVIDIA RTX 5090.
+Reproducible, idempotent setup for running an LXC container on Proxmox VE that serves Qwen 3.x / Qwen3.8-27B (NVFP4) or **Qwen4-35B-A3B (NVFP4)** on an NVIDIA RTX 5090.
 
 **Tested against:** Proxmox kernel `7.0.14-31-pve` and NVIDIA driver R620 (620.85.02).
 
@@ -9,7 +9,8 @@ Reproducible, idempotent setup for running an LXC container on Proxmox VE that s
 | Model | Recommended | Approx Size | Notes |
 |-------|-------------|-------------|-------|
 | **Qwen3.8-27B NVFP4** | `nvidia/Qwen3.8-27B-NVFP4` | ~20-22 GB | Optimal quality/speed fit for 32GB RTX 5090 |
-| **Qwen4-35B-A3B** | `unsloth/Qwen4-35B-A3B-GGUF` UD-Q4_K_XL | ~36 GB | Stronger MoE (3B active), 1M context, vision. Tight on 32GB — use lower quant, reduced context, or CPU offload. vLLM day-0 support with special image. |
+| **Qwen4-35B-A3B NVFP4** | `RadixArk/Qwen4-35B-A3B-NVFP4` | ~44 GB (experts on GPU, PLE offloaded) | **Best option for 5090**. Reported ~512 tok/s with SGLang + DFlash2. Experts stay on GPU; FP8 PLE offloaded to host RAM. |
+| Qwen4 GGUF fallback | `unsloth/Qwen4-35B-A3B-GGUF` UD-Q4_K_XL | ~36 GB | Good with llama.cpp / MTP (~175-220 tok/s). Prefer NVFP4 when using vLLM/SGLang. |
 
 ## Key Paths & Endpoints
 
@@ -59,8 +60,8 @@ curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090
 
 # Download model (default is Qwen3.8-27B NVFP4)
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/05c-download-model.sh?$(date +%s)" | bash
-# or for Qwen4:
-# curl -fsSL ".../05c-download-model.sh?$(date +%s)" | bash -s -- qwen4-35b-a3b
+# Best for Qwen4 on 5090 (RadixArk NVFP4):
+# curl -fsSL ".../05c-download-model.sh?$(date +%s)" | bash -s -- qwen4-35b-a3b-nvfp4
 
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/launch-vllm.sh?$(date +%s)" -o /opt/launch-vllm.sh
 chmod +x /opt/launch-vllm.sh
@@ -92,12 +93,18 @@ curl http://<container-ip>:8000/v1/models
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/pull-template.sh?$(date +%s)" | bash -s -- latest
 ```
 
-## Notes for Qwen4 on RTX 5090
+## Notes for Qwen4 on RTX 5090 (Best = NVFP4)
 
-- vLLM has day-0 support. Use the `vllm/vllm-openai:qwen4` image if possible, or ensure your vLLM is recent.
-- Recommended flags include `--kv-cache-dtype nvfp4`, `--tool-call-parser qwen4`, `--reasoning-parser qwen4`, and MTP speculative decoding.
-- UD-Q4_K_XL (~36GB) is tight; try UD-IQ4_XS or lower, or enable CPU offload / reduced `--max-model-len`.
-- Official FP8 checkpoint is larger; prefer quantized GGUF or community quants that fit in 32GB.
+**Recommended:** `RadixArk/Qwen4-35B-A3B-NVFP4`
+
+- All routed experts stay on the GPU.
+- Only the FP8 PLE (n-gram embedding) table is offloaded to host RAM (`--ple-offload-embedding`, ~25 GiB host RAM needed).
+- Reported decode speed: **~512 tok/s** on RTX 5090 with SGLang + DFlash2.
+- vLLM day-0 support exists; for maximum speed prefer SGLang with the official recipes.
+- Key flags (vLLM example): `--kv-cache-dtype nvfp4`, `--attention-config.indexer_kv_dtype fp8`, MTP speculative decoding, `--tool-call-parser qwen4`, `--reasoning-parser qwen4`.
+- SGLang cookbook: https://docs.sglang.io/cookbook/autoregressive/Qwen/Qwen4-35B-A3B
+
+GGUF fallback (Unsloth UD-Q4_K_XL) works well with llama.cpp + MTP if you prefer that stack (~175–220 tok/s).
 
 ## License
 
