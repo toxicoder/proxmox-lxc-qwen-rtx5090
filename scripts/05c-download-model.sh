@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Download the optimal Qwen 27B NVFP4 model for RTX 5090.
-# Fresh filename to bypass GitHub raw CDN cache.
+# Download a model into the container.
+# Usage: ./05c-download-model.sh [qwen3.8-27b-nvfp4 | qwen4-35b-a3b]
+# Default: qwen3.8-27b-nvfp4
 # Fully safe under set -u. Run INSIDE the LXC.
 set -euo pipefail
 
@@ -18,11 +19,28 @@ if [[ -f /etc/pve/version ]] || command -v pveversion >/dev/null 2>&1; then
   die "This script must be run INSIDE the LXC, not on the Proxmox host."
 fi
 
+MODEL="${1:-qwen3.8-27b-nvfp4}"
 VENV="${VENV:-/opt/vllm-venv}"
 MODEL_DIR="${MODEL_DIR:-/models}"
-# Official NVIDIA ModelOpt NVFP4 of Qwen3.8-27B — best quality/speed fit for 32GB RTX 5090
-MODEL_ID="${MODEL_ID:-nvidia/Qwen3.8-27B-NVFP4}"
-LOCAL_NAME="${LOCAL_NAME:-Qwen3.8-27B-NVFP4}"
+
+case "${MODEL}" in
+  qwen3.8-27b-nvfp4)
+    MODEL_ID="nvidia/Qwen3.8-27B-NVFP4"
+    LOCAL_NAME="Qwen3.8-27B-NVFP4"
+    log "Using NVIDIA ModelOpt NVFP4 Qwen3.8-27B (~20-22GB, optimal for RTX 5090)"
+    ;;
+  qwen4-35b-a3b)
+    # Unsloth UD-Q4_K_XL is ~36GB; may need reduced context or partial offload on 32GB VRAM.
+    # Official FP8 is larger (~40GB weights). Prefer GGUF for consumer cards or use vLLM offload.
+    MODEL_ID="unsloth/Qwen4-35B-A3B-GGUF"
+    LOCAL_NAME="Qwen4-35B-A3B-UD-Q4_K_XL"
+    QUANT="UD-Q4_K_XL"
+    log "Using Unsloth Dynamic GGUF Qwen4-35B-A3B (${QUANT}). Note: ~36GB, tight on 32GB RTX 5090 — consider lower quant or CPU offload."
+    ;;
+  *)
+    die "Unknown model: ${MODEL}. Choose: qwen3.8-27b-nvfp4 | qwen4-35b-a3b"
+    ;;
+esac
 
 if [[ ! -d "${VENV}" ]]; then
   die "Virtualenv not found at ${VENV}. Run 04-install-vllm.sh first."
@@ -48,9 +66,13 @@ fi
 
 mkdir -p "${MODEL_DIR}"
 
-log "Downloading optimal model ${MODEL_ID} → ${MODEL_DIR}/${LOCAL_NAME}"
-log "(NVIDIA ModelOpt NVFP4, ~20-22GB, designed for Blackwell / RTX 5090)"
-"${HF_CMD}" download "${MODEL_ID}" --local-dir "${MODEL_DIR}/${LOCAL_NAME}"
+if [[ "${MODEL}" == "qwen4-35b-a3b" ]]; then
+  log "Downloading ${MODEL_ID} (${QUANT}) → ${MODEL_DIR}"
+  "${HF_CMD}" download "${MODEL_ID}" --include "*${QUANT}*.gguf" --local-dir "${MODEL_DIR}"
+else
+  log "Downloading ${MODEL_ID} → ${MODEL_DIR}/${LOCAL_NAME}"
+  "${HF_CMD}" download "${MODEL_ID}" --local-dir "${MODEL_DIR}/${LOCAL_NAME}"
+fi
 
-log_ok "Model ready at ${MODEL_DIR}/${LOCAL_NAME}"
-log "Launch with: MODEL=${MODEL_DIR}/${LOCAL_NAME} /opt/launch-vllm.sh"
+log_ok "Model ready."
+log "Launch with: MODEL=${MODEL_DIR}/... /opt/launch-vllm.sh (adjust for GGUF if needed)"
