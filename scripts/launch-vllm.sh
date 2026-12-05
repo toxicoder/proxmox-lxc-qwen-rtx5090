@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Launch vLLM serving the NVIDIA Qwen3.8-27B-NVFP4 model.
+# Launch vLLM serving a Qwen model (Qwen3.8-27B-NVFP4 or Qwen4-35B-A3B-NVFP4).
 # Run INSIDE the LXC.
+# Override with: MODEL=/models/Qwen4-35B-A3B-NVFP4 ./launch-vllm.sh
 set -euo pipefail
 
 log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
@@ -34,10 +35,30 @@ export VLLM_ATTENTION_BACKEND=TRITON_ATTN
 export VLLM_USE_FLASHINFER=0
 export VLLM_USE_FLASHINFER_SAMPLER=0
 
+# Detect model family for parsers and flags
+REASONING_PARSER="qwen3"
+TOOL_PARSER="qwen3_xml"
+KV_CACHE_DTYPE="fp8"
+EXTRA_FLAGS=()
+
+if [[ "${MODEL}" == *Qwen4* ]]; then
+  REASONING_PARSER="qwen4"
+  TOOL_PARSER="qwen4"
+  KV_CACHE_DTYPE="nvfp4"
+  EXTRA_FLAGS+=(
+    "--attention-config.indexer_kv_dtype" "fp8"
+    "--speculative-config" '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
+  )
+  log "Detected Qwen4 model — using qwen4 parsers, NVFP4 KV cache, and MTP speculative decoding."
+  log "Note: For maximum speed on RTX 5090 prefer SGLang (see launch-sglang.sh)."
+else
+  log "Using Qwen3-compatible parsers and FP8 KV cache."
+fi
+
 log "Starting vLLM on 0.0.0.0:${PORT}"
-log "Model: ${MODEL} (NVFP4)"
+log "Model: ${MODEL}"
 log "Max context: ${MAX_LEN}  GPU util: ${GPU_UTIL}  max-num-seqs: ${MAX_NUM_SEQS}"
-log "Forcing attention backend: TRITON_ATTN (no CUDA toolkit required)"
+log "KV cache dtype: ${KV_CACHE_DTYPE}"
 
 exec vllm serve "${MODEL}" \
   --host 0.0.0.0 \
@@ -45,10 +66,11 @@ exec vllm serve "${MODEL}" \
   --gpu-memory-utilization "${GPU_UTIL}" \
   --max-model-len "${MAX_LEN}" \
   --max-num-seqs "${MAX_NUM_SEQS}" \
-  --kv-cache-dtype fp8 \
+  --kv-cache-dtype "${KV_CACHE_DTYPE}" \
   --enable-chunked-prefill \
   --enable-prefix-caching \
-  --reasoning-parser qwen3 \
+  --reasoning-parser "${REASONING_PARSER}" \
   --enable-auto-tool-choice \
-  --tool-call-parser qwen3_xml \
-  --attention-backend TRITON_ATTN
+  --tool-call-parser "${TOOL_PARSER}" \
+  --attention-backend TRITON_ATTN \
+  "${EXTRA_FLAGS[@]}"
