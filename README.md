@@ -21,6 +21,7 @@ BF16/FP8 checkpoints do not fit in 32 GB VRAM. The RadixArk NVFP4 quant keeps al
 |------|-------|
 | **API Port** | **8000** (OpenAI-compatible) |
 | **Default Context Length** | **131,072 tokens (128k)** |
+| **Long Context** | Use `--long-context` (see below) |
 | API Base URL | `http://<container-ip>:8000` |
 | Chat endpoint | `http://<container-ip>:8000/v1/chat/completions` |
 | Health check | `http://<container-ip>:8000/health` |
@@ -45,6 +46,7 @@ BF16/FP8 checkpoints do not fit in 32 GB VRAM. The RadixArk NVFP4 quant keeps al
 - **Auto-starts the model server on container boot** (systemd)
 - Shell access remains fully available via `pct enter`
 - Default context length: **128k** (native max is 1M for Qwen4)
+- `--long-context` flag for higher context (262k on Qwen3.8 / practical 131k–262k on Qwen4)
 - Ready-to-use LXC template published as an OCI artifact to GHCR
 - Qwen4-aware launch scripts (correct parsers, NVFP4 KV cache, MTP)
 
@@ -88,6 +90,14 @@ export MODEL=/models/Qwen4-35B-A3B-NVFP4
 # /opt/launch-sglang.sh
 ```
 
+**Long context** (higher context + tuned memory settings for RTX 5090):
+```bash
+/opt/launch-vllm.sh --long-context
+# or
+/opt/launch-sglang.sh --long-context
+```
+This raises max context (262k for Qwen3.8, 131k for Qwen4 SGLang path) and automatically sets higher GPU utilization + lower concurrency so the longer KV cache fits.
+
 ## Service Management (inside container)
 
 ```bash
@@ -121,6 +131,7 @@ curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090
 - vLLM day-0 support exists; for maximum speed prefer SGLang with the official recipes.
 - Key flags (vLLM): `--kv-cache-dtype nvfp4`, `--attention-config.indexer_kv_dtype fp8`, MTP speculative decoding, `--tool-call-parser qwen4`, `--reasoning-parser qwen4`.
 - SGLang cookbook: https://docs.sglang.io/cookbook/autoregressive/Qwen/Qwen4-35B-A3B
+- Use `--long-context` on either launch script for higher context with automatic memory tuning.
 
 GGUF fallback (Unsloth UD-Q4_K_XL) works well with llama.cpp + MTP if you prefer that stack (~175–220 tok/s).
 
