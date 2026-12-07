@@ -2,6 +2,7 @@
 # Launch vLLM serving a Qwen model (Qwen3.8-27B-NVFP4 or Qwen4-35B-A3B-NVFP4).
 # Run INSIDE the LXC.
 # Override with: MODEL=/models/Qwen4-35B-A3B-NVFP4 ./launch-vllm.sh
+# Long context: ./launch-vllm.sh --long-context
 set -euo pipefail
 
 log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
@@ -12,12 +13,44 @@ if [[ -f /etc/pve/version ]] || command -v pveversion >/dev/null 2>&1; then
   die "This script must be run INSIDE the LXC, not on the Proxmox host."
 fi
 
+# Parse flags
+LONG_CONTEXT=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --long-context|-long-context)
+      LONG_CONTEXT=1
+      shift
+      ;;
+    *)
+      die "Unknown argument: $1"
+      ;;
+  esac
+done
+
 MODEL="${MODEL:-/models/Qwen3.8-27B-NVFP4}"
 PORT="${PORT:-8000}"
 VENV="${VENV:-/opt/vllm-venv}"
+
+# Defaults (overridable by env or --long-context)
 MAX_LEN="${MAX_LEN:-131072}"
 GPU_UTIL="${GPU_UTIL:-0.90}"
 MAX_NUM_SEQS="${MAX_NUM_SEQS:-32}"
+
+if [[ "${LONG_CONTEXT}" -eq 1 ]]; then
+  if [[ "${MODEL}" == *Qwen4* ]]; then
+    # Practical long context for Qwen4-35B-A3B NVFP4 on 32 GB (native is 1M)
+    MAX_LEN="${MAX_LEN:-262144}"
+    GPU_UTIL="${GPU_UTIL:-0.95}"
+    MAX_NUM_SEQS="${MAX_NUM_SEQS:-4}"
+    log "Long-context mode: Qwen4 → 262k context, GPU util 0.95, max-num-seqs 4"
+  else
+    # Full native for Qwen3.8-27B NVFP4 on 32 GB
+    MAX_LEN="${MAX_LEN:-262144}"
+    GPU_UTIL="${GPU_UTIL:-0.95}"
+    MAX_NUM_SEQS="${MAX_NUM_SEQS:-8}"
+    log "Long-context mode: Qwen3.8 → 262k context, GPU util 0.95, max-num-seqs 8"
+  fi
+fi
 
 if [[ ! -d "${VENV}" ]]; then
   die "Virtualenv not found at ${VENV}. Run 04-install-vllm.sh first."
