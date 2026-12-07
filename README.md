@@ -10,10 +10,32 @@ Reproducible, idempotent setup for running an LXC container on Proxmox VE that s
 |------|-------|
 | **Model** | Qwen3.8-27B NVFP4 (`nvidia/Qwen3.8-27B-NVFP4`) |
 | **Context length** | **262,144 tokens** |
+| **Max concurrent sequences** | **8** (`--max-num-seqs 8`) |
+| **GPU memory utilization** | 0.95 |
 | **Approx VRAM** | ~20-22 GB weights + KV cache |
 | **Engine** | vLLM |
 
 This configuration is the primary target of the repository. The model fits fully on the GPU with room for a full native 256k context window when launched with the long-context settings.
+
+## Concurrency
+
+With `--long-context` the launch script sets:
+
+- `--max-model-len 262144`
+- `--max-num-seqs 8`
+- `--gpu-memory-utilization 0.95`
+
+This means the server can handle **up to 8 concurrent requests** while still advertising a 262k context window. In practice:
+
+- A single long request can use nearly the full 262k.
+- Multiple concurrent requests share the KV cache pool, so average usable context per request drops as concurrency increases.
+- For higher throughput with shorter prompts you can raise concurrency (and optionally lower max context) by overriding the environment variables before launch:
+
+```bash
+MAX_NUM_SEQS=16 MAX_LEN=131072 /opt/launch-vllm.sh --long-context
+```
+
+Or set them permanently in the systemd drop-in.
 
 ## Other Models
 
@@ -28,6 +50,7 @@ This configuration is the primary target of the repository. The model fits fully
 |------|-------|
 | **API Port** | **8000** (OpenAI-compatible) |
 | **Default Context Length** | **262,144 tokens** |
+| **Default Max Sequences** | **8** (with `--long-context`) |
 | API Base URL | `http://<container-ip>:8000` |
 | Chat endpoint | `http://<container-ip>:8000/v1/chat/completions` |
 | Health check | `http://<container-ip>:8000/health` |
@@ -51,7 +74,7 @@ This configuration is the primary target of the repository. The model fits fully
 - End-to-end: driver → container → userspace → model download → serving
 - **Auto-starts the model server on container boot** (systemd)
 - Shell access remains fully available via `pct enter`
-- **Intended default: Qwen3.8-27B NVFP4 @ 262,144 context**
+- **Intended default: Qwen3.8-27B NVFP4 @ 262,144 context, 8 concurrent sequences**
 - `--long-context` flag (already the recommended launch mode for 262k)
 - Ready-to-use LXC template published as an OCI artifact to GHCR
 - Optional Qwen4 support (NVFP4 + SGLang or GGUF)
