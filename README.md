@@ -15,11 +15,11 @@ Reproducible, idempotent setup for running an LXC container on Proxmox VE that s
 | **Approx VRAM** | ~20-22 GB weights + KV cache |
 | **Engine** | vLLM |
 
-This configuration is the primary target of the repository. The model fits fully on the GPU with room for a full native 256k context window when launched with the long-context settings.
+This configuration is the primary target of the repository and is the **default** when you run the launch script or when the systemd service starts. The model fits fully on the GPU with room for a full native 256k context window.
 
 ## Concurrency
 
-With `--long-context` the launch script sets:
+The launch script defaults to:
 
 - `--max-model-len 262144`
 - `--max-num-seqs 8`
@@ -32,16 +32,16 @@ This means the server can handle **up to 8 concurrent requests** while still adv
 - For higher throughput with shorter prompts you can raise concurrency (and optionally lower max context) by overriding the environment variables before launch:
 
 ```bash
-MAX_NUM_SEQS=16 MAX_LEN=131072 /opt/launch-vllm.sh --long-context
+MAX_NUM_SEQS=16 MAX_LEN=131072 /opt/launch-vllm.sh
 ```
 
-Or set them permanently in the systemd drop-in.
+Or set them permanently in a systemd drop-in.
 
 ## Other Models
 
 | Model | Recommended Repo | Notes |
 |-------|------------------|-------|
-| Qwen4-35B-A3B NVFP4 | `RadixArk/Qwen4-35B-A3B-NVFP4` | Optional. Experts on GPU, FP8 PLE offloaded (~25 GiB host RAM). Higher speed with SGLang. |
+| Qwen4-35B-A3B NVFP4 | `RadixArk/Qwen4-35B-A3B-NVFP4` | Optional. Experts on GPU, FP8 PLE offloaded (~25 GiB host RAM). Higher speed with SGLang. Defaults to 262k / max-num-seqs 4 when using launch-vllm.sh. |
 | Qwen4 GGUF fallback | `unsloth/Qwen4-35B-A3B-GGUF` (UD-Q4_K_XL) | llama.cpp + MTP path. |
 
 ## Key Paths & Endpoints
@@ -50,7 +50,7 @@ Or set them permanently in the systemd drop-in.
 |------|-------|
 | **API Port** | **8000** (OpenAI-compatible) |
 | **Default Context Length** | **262,144 tokens** |
-| **Default Max Sequences** | **8** (with `--long-context`) |
+| **Default Max Sequences** | **8** |
 | API Base URL | `http://<container-ip>:8000` |
 | Chat endpoint | `http://<container-ip>:8000/v1/chat/completions` |
 | Health check | `http://<container-ip>:8000/health` |
@@ -72,10 +72,9 @@ Or set them permanently in the systemd drop-in.
 - All scripts are fully pipe-safe under `set -u`
 - Container scripts refuse to run on the Proxmox host
 - End-to-end: driver → container → userspace → model download → serving
-- **Auto-starts the model server on container boot** (systemd)
+- **Auto-starts the model server on container boot** (systemd) at the 262k default
 - Shell access remains fully available via `pct enter`
-- **Intended default: Qwen3.8-27B NVFP4 @ 262,144 context, 8 concurrent sequences**
-- `--long-context` flag (already the recommended launch mode for 262k)
+- **Default: Qwen3.8-27B NVFP4 @ 262,144 context, 8 concurrent sequences**
 - Ready-to-use LXC template published as an OCI artifact to GHCR
 - Optional Qwen4 support (NVFP4 + SGLang or GGUF)
 
@@ -106,23 +105,16 @@ chmod +x /opt/launch-sglang.sh
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/06-enable-autostart.sh?$(date +%s)" | bash
 ```
 
-The last command installs a systemd service (`qwen-vllm`) that starts the model server automatically whenever the container starts. You can still enter the container anytime with `pct enter 200`.
+The last command installs a systemd service (`qwen-vllm`) that starts the model server automatically whenever the container starts, using the **default 262,144 context length**. You can still enter the container anytime with `pct enter 200`.
 
-**Launch at the intended 262,144 context:**
+**Launch (defaults to 262,144 context):**
 ```bash
-/opt/launch-vllm.sh --long-context
+/opt/launch-vllm.sh
 ```
 
-Or make it permanent for the systemd service:
+To override temporarily:
 ```bash
-mkdir -p /etc/systemd/system/qwen-vllm.service.d
-cat > /etc/systemd/system/qwen-vllm.service.d/long-context.conf << 'EOF'
-[Service]
-ExecStart=
-ExecStart=/opt/launch-vllm.sh --long-context
-EOF
-systemctl daemon-reload
-systemctl restart qwen-vllm
+MAX_LEN=131072 MAX_NUM_SEQS=16 /opt/launch-vllm.sh
 ```
 
 ## Service Management (inside container)
@@ -155,7 +147,7 @@ For the optional Qwen4 path:
 ```bash
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/05c-download-model.sh?$(date +%s)" | bash -s -- qwen4-35b-a3b-nvfp4
 export MODEL=/models/Qwen4-35B-A3B-NVFP4
-/opt/launch-vllm.sh --long-context
+/opt/launch-vllm.sh
 # or for higher speed:
 # /opt/launch-sglang.sh --long-context
 ```
