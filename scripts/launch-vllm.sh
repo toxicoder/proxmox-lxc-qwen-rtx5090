@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Launch vLLM serving a Qwen model (Qwen3.8-27B-NVFP4 or Qwen4-35B-A3B-NVFP4).
 # Run INSIDE the LXC.
-# Override with: MODEL=/models/Qwen4-35B-A3B-NVFP4 ./launch-vllm.sh
-# Long context: ./launch-vllm.sh --long-context
+# Default: Qwen3.8-27B-NVFP4 at 262144 context length, max-num-seqs 8, GPU util 0.95
+# Override model with: MODEL=/models/Qwen4-35B-A3B-NVFP4 ./launch-vllm.sh
+# --long-context is retained for compatibility (already the default behavior for the primary model).
 set -euo pipefail
 
 log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
@@ -31,25 +32,26 @@ MODEL="${MODEL:-/models/Qwen3.8-27B-NVFP4}"
 PORT="${PORT:-8000}"
 VENV="${VENV:-/opt/vllm-venv}"
 
-# Defaults (overridable by env or --long-context)
-MAX_LEN="${MAX_LEN:-131072}"
-GPU_UTIL="${GPU_UTIL:-0.90}"
-MAX_NUM_SEQS="${MAX_NUM_SEQS:-32}"
+# Intended defaults: 262,144 token context window
+# Overridable via MAX_LEN / GPU_UTIL / MAX_NUM_SEQS environment variables.
+if [[ "${MODEL}" == *Qwen4* ]]; then
+  # Practical long context for Qwen4-35B-A3B NVFP4 on 32 GB (native is 1M)
+  MAX_LEN="${MAX_LEN:-262144}"
+  GPU_UTIL="${GPU_UTIL:-0.95}"
+  MAX_NUM_SEQS="${MAX_NUM_SEQS:-4}"
+  CONTEXT_NOTE="Qwen4 → 262k context, GPU util 0.95, max-num-seqs 4"
+else
+  # Full native for Qwen3.8-27B NVFP4 on 32 GB (primary target of this repo)
+  MAX_LEN="${MAX_LEN:-262144}"
+  GPU_UTIL="${GPU_UTIL:-0.95}"
+  MAX_NUM_SEQS="${MAX_NUM_SEQS:-8}"
+  CONTEXT_NOTE="Qwen3.8 → 262k context, GPU util 0.95, max-num-seqs 8"
+fi
 
 if [[ "${LONG_CONTEXT}" -eq 1 ]]; then
-  if [[ "${MODEL}" == *Qwen4* ]]; then
-    # Practical long context for Qwen4-35B-A3B NVFP4 on 32 GB (native is 1M)
-    MAX_LEN="${MAX_LEN:-262144}"
-    GPU_UTIL="${GPU_UTIL:-0.95}"
-    MAX_NUM_SEQS="${MAX_NUM_SEQS:-4}"
-    log "Long-context mode: Qwen4 → 262k context, GPU util 0.95, max-num-seqs 4"
-  else
-    # Full native for Qwen3.8-27B NVFP4 on 32 GB
-    MAX_LEN="${MAX_LEN:-262144}"
-    GPU_UTIL="${GPU_UTIL:-0.95}"
-    MAX_NUM_SEQS="${MAX_NUM_SEQS:-8}"
-    log "Long-context mode: Qwen3.8 → 262k context, GPU util 0.95, max-num-seqs 8"
-  fi
+  log "Long-context mode: ${CONTEXT_NOTE}"
+else
+  log "Using default long-context settings: ${CONTEXT_NOTE}"
 fi
 
 if [[ ! -d "${VENV}" ]]; then
