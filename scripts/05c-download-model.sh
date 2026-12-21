@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Download a model into the container.
+# Download a model into the container. Idempotent (skips if already present).
 # Usage: ./05c-download-model.sh [qwen3.8-27b-nvfp4 | qwen4-35b-a3b-nvfp4 | qwen4-35b-a3b-gguf]
 # Default: qwen3.8-27b-nvfp4
 # Fully safe under set -u. Run INSIDE the LXC.
@@ -34,19 +34,26 @@ case "${MODEL}" in
     LOCAL_NAME="Qwen4-35B-A3B-NVFP4"
     log "Using RadixArk NVFP4 Qwen4-35B-A3B (best option for RTX 5090)."
     log "Experts stay on GPU; PLE (n-gram) table is offloaded to host RAM."
-    log "Reported ~512 tok/s with SGLang + DFlash2."
     ;;
   qwen4-35b-a3b-gguf)
     MODEL_ID="unsloth/Qwen4-35B-A3B-GGUF"
     LOCAL_NAME="Qwen4-35B-A3B-UD-Q4_K_XL"
     QUANT="UD-Q4_K_XL"
     log "Using Unsloth Dynamic GGUF Qwen4-35B-A3B (${QUANT})."
-    log "Good llama.cpp fallback (~175-220 tok/s with MTP). Prefer NVFP4 for vLLM/SGLang."
     ;;
   *)
     die "Unknown model: ${MODEL}. Choose: qwen3.8-27b-nvfp4 | qwen4-35b-a3b-nvfp4 | qwen4-35b-a3b-gguf"
     ;;
 esac
+
+TARGET="${MODEL_DIR}/${LOCAL_NAME}"
+
+# Skip if already downloaded (non-empty directory)
+if [[ "${MODEL}" != "qwen4-35b-a3b-gguf" && -d "${TARGET}" && -n "$(ls -A "${TARGET}" 2>/dev/null || true)" ]]; then
+  log_ok "Model already present at ${TARGET}. Skipping download."
+  log "Launch with: MODEL=${TARGET} /opt/launch-vllm.sh"
+  exit 0
+fi
 
 if [[ ! -d "${VENV}" ]]; then
   die "Virtualenv not found at ${VENV}. Run 04-install-vllm.sh first."
@@ -76,10 +83,9 @@ if [[ "${MODEL}" == "qwen4-35b-a3b-gguf" ]]; then
   log "Downloading ${MODEL_ID} (${QUANT}) → ${MODEL_DIR}"
   "${HF_CMD}" download "${MODEL_ID}" --include "*${QUANT}*.gguf" --local-dir "${MODEL_DIR}"
 else
-  log "Downloading ${MODEL_ID} → ${MODEL_DIR}/${LOCAL_NAME}"
-  "${HF_CMD}" download "${MODEL_ID}" --local-dir "${MODEL_DIR}/${LOCAL_NAME}"
+  log "Downloading ${MODEL_ID} → ${TARGET}"
+  "${HF_CMD}" download "${MODEL_ID}" --local-dir "${TARGET}"
 fi
 
-log_ok "Model ready."
-log "Launch with: MODEL=${MODEL_DIR}/${LOCAL_NAME} /opt/launch-vllm.sh"
-log "For Qwen4 NVFP4, see README for recommended vLLM / SGLang flags."
+log_ok "Model ready at ${TARGET}."
+log "Launch with: MODEL=${TARGET} /opt/launch-vllm.sh"
