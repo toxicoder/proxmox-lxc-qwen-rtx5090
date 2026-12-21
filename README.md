@@ -1,160 +1,96 @@
-# Proxmox LXC for Serving Qwen3.8-27B NVFP4 on RTX 5090
+# Proxmox LXC for Qwen3.8-27B NVFP4 on RTX 5090
 
-Reproducible, idempotent setup for running an LXC container on Proxmox VE that serves **Qwen3.8-27B NVFP4** at **262,144 token context** on an NVIDIA RTX 5090.
+Reproducible, idempotent setup for serving **Qwen3.8-27B NVFP4** at **262,144 token context** on an NVIDIA RTX 5090 inside a Proxmox LXC.
 
-**Tested against:** Proxmox kernel `7.0.14-31-pve` and NVIDIA driver R620 (620.85.02).
+All scripts are safe to re-run.
 
-## Intended Default
-
-| Item | Value |
-|------|-------|
-| **Model** | Qwen3.8-27B NVFP4 (`nvidia/Qwen3.8-27B-NVFP4`) |
-| **Context length** | **262,144 tokens** |
-| **Max concurrent sequences** | **8** (`--max-num-seqs 8`) |
-| **GPU memory utilization** | 0.95 |
-| **Approx VRAM** | ~20-22 GB weights + KV cache |
-| **Engine** | vLLM |
-
-This configuration is the primary target of the repository and is the **default** when you run the launch script or when the systemd service starts. The model fits fully on the GPU with room for a full native 256k context window.
-
-## Concurrency
-
-The launch script defaults to:
-
-- `--max-model-len 262144`
-- `--max-num-seqs 8`
-- `--gpu-memory-utilization 0.95`
-
-This means the server can handle **up to 8 concurrent requests** while still advertising a 262k context window. In practice:
-
-- A single long request can use nearly the full 262k.
-- Multiple concurrent requests share the KV cache pool, so average usable context per request drops as concurrency increases.
-- For higher throughput with shorter prompts you can raise concurrency (and optionally lower max context) by overriding the environment variables before launch:
-
-```bash
-MAX_NUM_SEQS=16 MAX_LEN=131072 /opt/launch-vllm.sh
-```
-
-Or set them permanently in a systemd drop-in.
-
-## Other Models
-
-| Model | Recommended Repo | Notes |
-|-------|------------------|-------|
-| Qwen4-35B-A3B NVFP4 | `RadixArk/Qwen4-35B-A3B-NVFP4` | Optional. Experts on GPU, FP8 PLE offloaded (~25 GiB host RAM). Higher speed with SGLang. Defaults to 262k / max-num-seqs 4 when using launch-vllm.sh. |
-| Qwen4 GGUF fallback | `unsloth/Qwen4-35B-A3B-GGUF` (UD-Q4_K_XL) | llama.cpp + MTP path. |
-
-## Key Paths & Endpoints
+## Defaults
 
 | Item | Value |
 |------|-------|
-| **API Port** | **8000** (OpenAI-compatible) |
-| **Default Context Length** | **262,144 tokens** |
-| **Default Max Sequences** | **8** |
-| API Base URL | `http://<container-ip>:8000` |
-| Chat endpoint | `http://<container-ip>:8000/v1/chat/completions` |
-| Health check | `http://<container-ip>:8000/health` |
-| Model weights | `/models/Qwen3.8-27B-NVFP4` |
-| Launch script (vLLM) | `/opt/launch-vllm.sh` |
-| Launch script (SGLang) | `/opt/launch-sglang.sh` |
-| Virtualenv | `/opt/vllm-venv` |
-| Systemd service | `qwen-vllm` |
-| Default CTID | `200` |
+| Model | `nvidia/Qwen3.8-27B-NVFP4` |
+| Context length | **262,144** |
+| Max sequences | **8** |
+| GPU memory util | 0.95 |
+| Port | 8000 (OpenAI-compatible) |
+| Engine | vLLM |
+| CTID | 200 |
 
-## Features
+These values are the defaults in `launch-vllm.sh` and the systemd service. Override with `MAX_LEN`, `MAX_NUM_SEQS`, or `GPU_UTIL` if needed.
 
-- Idempotent scripts (safe to re-run)
-- Clear colored logging
-- Robust error handling and early exits
-- Pinned driver version (easy to override)
-- Device passthrough via modern `pct set --devN` (only existing nodes)
-- Zero-dependency host bootstrap via `curl`
-- All scripts are fully pipe-safe under `set -u`
-- Container scripts refuse to run on the Proxmox host
-- End-to-end: driver → container → userspace → model download → serving
-- **Auto-starts the model server on container boot** (systemd) at the 262k default
-- Shell access remains fully available via `pct enter`
-- **Default: Qwen3.8-27B NVFP4 @ 262,144 context, 8 concurrent sequences**
-- Ready-to-use LXC template published as an OCI artifact to GHCR
-- Optional Qwen4 support (NVFP4 + SGLang or GGUF)
+## Quick Start
 
-## 1. Host Bootstrap
+### 1. Host (Proxmox)
 
 ```bash
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/bootstrap.sh?$(date +%s)" | bash
 ```
 
-## 2. Inside the Container
+This installs the NVIDIA driver (if needed) and creates LXC 200 with GPU passthrough. Safe to re-run.
+
+### 2. Inside the container
 
 ```bash
-pct start 200
 pct enter 200
 
+# Userspace driver + vLLM
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/03-container-userspace.sh?$(date +%s)" | bash
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/04-install-vllm.sh?$(date +%s)" | bash
 
-# Download the default model (Qwen3.8-27B NVFP4)
+# Model + launch scripts + autostart
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/05c-download-model.sh?$(date +%s)" | bash
-
-# Launch scripts
-curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/launch-vllm.sh?$(date +%s)" -o /opt/launch-vllm.sh
-chmod +x /opt/launch-vllm.sh
-curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/launch-sglang.sh?$(date +%s)" -o /opt/launch-sglang.sh
-chmod +x /opt/launch-sglang.sh
-
+curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/launch-vllm.sh?$(date +%s)" -o /opt/launch-vllm.sh && chmod +x /opt/launch-vllm.sh
+curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/launch-sglang.sh?$(date +%s)" -o /opt/launch-sglang.sh && chmod +x /opt/launch-sglang.sh
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/06-enable-autostart.sh?$(date +%s)" | bash
 ```
 
-The last command installs a systemd service (`qwen-vllm`) that starts the model server automatically whenever the container starts, using the **default 262,144 context length**. You can still enter the container anytime with `pct enter 200`.
+The service starts automatically on container boot at the 262k default. Shell access via `pct enter` is unchanged.
 
-**Launch (defaults to 262,144 context):**
-```bash
-/opt/launch-vllm.sh
-```
-
-To override temporarily:
-```bash
-MAX_LEN=131072 MAX_NUM_SEQS=16 /opt/launch-vllm.sh
-```
-
-## Service Management (inside container)
+### 3. Verify
 
 ```bash
+curl http://<container-ip>:8000/v1/models
 systemctl status qwen-vllm
 journalctl -u qwen-vllm -f
+```
+
+## Overrides
+
+```bash
+# Temporary
+MAX_NUM_SEQS=16 MAX_LEN=131072 /opt/launch-vllm.sh
+
+# Permanent (systemd drop-in)
+mkdir -p /etc/systemd/system/qwen-vllm.service.d
+cat > /etc/systemd/system/qwen-vllm.service.d/override.conf << 'EOF'
+[Service]
+Environment="MAX_LEN=131072"
+Environment="MAX_NUM_SEQS=16"
+EOF
+systemctl daemon-reload
 systemctl restart qwen-vllm
 ```
 
-## Quick API Test
-
-Once the container is running and the service is up:
-
-```bash
-# From the host or another machine on the network
-curl http://<container-ip>:8000/v1/models
-```
-
-## Using the Pre-built Template (OCI)
-
-```bash
-curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/pull-template.sh?$(date +%s)" | bash -s -- latest
-```
-
 ## Optional: Qwen4-35B-A3B
-
-For the optional Qwen4 path:
 
 ```bash
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/05c-download-model.sh?$(date +%s)" | bash -s -- qwen4-35b-a3b-nvfp4
 export MODEL=/models/Qwen4-35B-A3B-NVFP4
 /opt/launch-vllm.sh
-# or for higher speed:
-# /opt/launch-sglang.sh --long-context
+# Prefer SGLang for speed: /opt/launch-sglang.sh
 ```
 
-- Experts stay on the GPU; FP8 PLE table is offloaded (`--ple-offload-embedding`, ~25 GiB host RAM).
-- Prefer SGLang for maximum speed on this model.
-- SGLang cookbook: https://docs.sglang.io/cookbook/autoregressive/Qwen/Qwen4-35B-A3B
+Experts stay on GPU; FP8 PLE is offloaded (~25 GiB host RAM).
+
+## Paths
+
+| Item | Path |
+|------|------|
+| Model | `/models/Qwen3.8-27B-NVFP4` |
+| Launch script | `/opt/launch-vllm.sh` |
+| Virtualenv | `/opt/vllm-venv` |
+| Service | `qwen-vllm` |
+| Config | `/etc/pve/lxc/200.conf` |
 
 ## License
 
