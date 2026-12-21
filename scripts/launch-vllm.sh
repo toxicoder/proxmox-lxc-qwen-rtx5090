@@ -2,10 +2,9 @@
 # Launch vLLM serving a Qwen model (Qwen3.8-27B-NVFP4 or Qwen4-35B-A3B-NVFP4).
 # Run INSIDE the LXC.
 # Default: Qwen3.8-27B-NVFP4 at 262144 context length, max-num-seqs 8
-# GPU memory utilization is left unset so vLLM 0.34+ extensible KV cache
-# can use the full measured free memory (defaults to 1.0 on CUDA).
-# Override model with: MODEL=/models/Qwen4-35B-A3B-NVFP4 ./launch-vllm.sh
-# Override GPU util with: GPU_UTIL=0.95 ./launch-vllm.sh
+# GPU memory utilization defaults to 1.0 so the extensible KV cache can use
+# the full measured free memory. The old 0.95 default is ignored.
+# Override with: GPU_UTIL=0.98 ./launch-vllm.sh
 set -euo pipefail
 
 log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
@@ -35,8 +34,6 @@ PORT="${PORT:-8000}"
 VENV="${VENV:-/opt/vllm-venv}"
 
 # Intended defaults: 262,144 token context window
-# GPU_UTIL is optional. Leave unset for vLLM 0.34+ extensible KV cache (defaults to 1.0).
-# Overridable via MAX_LEN / GPU_UTIL / MAX_NUM_SEQS environment variables.
 if [[ "${MODEL}" == *Qwen4* ]]; then
   MAX_LEN="${MAX_LEN:-262144}"
   MAX_NUM_SEQS="${MAX_NUM_SEQS:-4}"
@@ -47,14 +44,14 @@ else
   CONTEXT_NOTE="Qwen3.8 → 262k context, max-num-seqs 8"
 fi
 
-# Only pass --gpu-memory-utilization if the user explicitly set GPU_UTIL
-GPU_UTIL_FLAG=()
-if [[ -n "${GPU_UTIL:-}" ]]; then
-  GPU_UTIL_FLAG=(--gpu-memory-utilization "${GPU_UTIL}")
-  CONTEXT_NOTE="${CONTEXT_NOTE}, GPU util ${GPU_UTIL}"
-else
-  CONTEXT_NOTE="${CONTEXT_NOTE}, GPU util auto (extensible KV cache)"
+# Force 1.0 by default so the 262k context fits.
+# Ignore the old hardcoded 0.95 that was too low.
+# Only honor GPU_UTIL if the user explicitly sets a different value.
+EFFECTIVE_GPU_UTIL="1.0"
+if [[ -n "${GPU_UTIL:-}" && "${GPU_UTIL}" != "0.95" ]]; then
+  EFFECTIVE_GPU_UTIL="${GPU_UTIL}"
 fi
+CONTEXT_NOTE="${CONTEXT_NOTE}, GPU util ${EFFECTIVE_GPU_UTIL}"
 
 if [[ "${LONG_CONTEXT}" -eq 1 ]]; then
   log "Long-context mode: ${CONTEXT_NOTE}"
@@ -100,12 +97,13 @@ fi
 
 log "Starting vLLM on 0.0.0.0:${PORT}"
 log "Model: ${MODEL}"
-log "Max context: ${MAX_LEN}  max-num-seqs: ${MAX_NUM_SEQS}"
+log "Max context: ${MAX_LEN}  max-num-seqs: ${MAX_NUM_SEQS}  GPU util: ${EFFECTIVE_GPU_UTIL}"
 log "KV cache dtype: ${KV_CACHE_DTYPE}"
 
 exec vllm serve "${MODEL}" \
   --host 0.0.0.0 \
   --port "${PORT}" \
+  --gpu-memory-utilization "${EFFECTIVE_GPU_UTIL}" \
   --max-model-len "${MAX_LEN}" \
   --max-num-seqs "${MAX_NUM_SEQS}" \
   --kv-cache-dtype "${KV_CACHE_DTYPE}" \
@@ -115,5 +113,4 @@ exec vllm serve "${MODEL}" \
   --enable-auto-tool-choice \
   --tool-call-parser "${TOOL_PARSER}" \
   --attention-backend TRITON_ATTN \
-  "${GPU_UTIL_FLAG[@]}" \
   "${EXTRA_FLAGS[@]}"
