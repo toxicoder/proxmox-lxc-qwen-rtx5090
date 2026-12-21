@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Install and enable a systemd service that starts vLLM on container boot.
 # Run INSIDE the LXC. Idempotent. Shell access remains available.
+# Defaults to 262144 context length, max-num-seqs 8, GPU util 0.95.
 set -euo pipefail
 
 log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
@@ -29,11 +30,11 @@ if [[ ! -d "${MODEL}" ]]; then
   die "Model directory not found: ${MODEL}"
 fi
 
-log "Installing systemd unit ${SERVICE_NAME}.service..."
+log "Installing systemd unit ${SERVICE_NAME}.service (default 262144 context)..."
 
 cat > "${SERVICE_FILE}" << EOF
 [Unit]
-Description=Qwen 27B NVFP4 vLLM Server
+Description=Qwen 27B NVFP4 vLLM Server (262144 context)
 After=network-online.target
 Wants=network-online.target
 
@@ -41,6 +42,9 @@ Wants=network-online.target
 Type=simple
 User=root
 Environment="MODEL=${MODEL}"
+Environment="MAX_LEN=262144"
+Environment="GPU_UTIL=0.95"
+Environment="MAX_NUM_SEQS=8"
 Environment="VLLM_ATTENTION_BACKEND=TRITON_ATTN"
 Environment="VLLM_USE_FLASHINFER_SAMPLER=0"
 ExecStart=${LAUNCH_SCRIPT}
@@ -58,7 +62,7 @@ systemctl daemon-reload
 systemctl enable "${SERVICE_NAME}.service"
 systemctl restart "${SERVICE_NAME}.service" || true
 
-log_ok "Service ${SERVICE_NAME} installed and enabled."
+log_ok "Service ${SERVICE_NAME} installed and enabled (262144 context default)."
 log "Status: systemctl status ${SERVICE_NAME}"
 log "Logs:   journalctl -u ${SERVICE_NAME} -f"
 log "Shell access is unchanged — you can still pct enter the container."
