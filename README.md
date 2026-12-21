@@ -11,12 +11,12 @@ All scripts are safe to re-run.
 | Model | `nvidia/Qwen3.8-27B-NVFP4` |
 | Context length | **262,144** |
 | Max sequences | **8** |
-| GPU memory util | auto (vLLM extensible KV cache, ~1.0) |
+| GPU memory util | **1.0** (required for 262k on 32 GB) |
 | Port | 8000 (OpenAI-compatible) |
 | Engine | vLLM |
 | CTID | 200 |
 
-These values are the defaults in `launch-vllm.sh` and the systemd service. Override with `MAX_LEN`, `MAX_NUM_SEQS`, or `GPU_UTIL` if needed. Leaving `GPU_UTIL` unset lets vLLM 0.34+ size the KV cache from measured free memory after warmup, which is required for the full 262k context to fit on a 32 GB RTX 5090.
+These values are the defaults in `launch-vllm.sh` and the systemd service. Override with `MAX_LEN`, `MAX_NUM_SEQS`, or `GPU_UTIL` if needed. The old 0.95 value is ignored because it does not leave enough KV cache for the full 262k context.
 
 ## Quick Start
 
@@ -59,9 +59,6 @@ journalctl -u qwen-vllm -f
 ```bash
 # Temporary
 MAX_NUM_SEQS=16 MAX_LEN=131072 /opt/launch-vllm.sh
-
-# Or force a lower GPU util (not recommended for 262k)
-GPU_UTIL=0.95 /opt/launch-vllm.sh
 
 # Permanent (systemd drop-in)
 mkdir -p /etc/systemd/system/qwen-vllm.service.d
