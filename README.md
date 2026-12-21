@@ -11,12 +11,13 @@ All scripts are safe to re-run.
 | Model | `nvidia/Qwen3.8-27B-NVFP4` |
 | Context length | **262,144** |
 | Max sequences | **8** |
-| GPU memory util | **1.0** (required for 262k on 32 GB) |
+| GPU memory util | **1.0** |
+| Multimodal | **disabled** (text-only; frees encoder cache for 262k) |
 | Port | 8000 (OpenAI-compatible) |
 | Engine | vLLM |
 | CTID | 200 |
 
-These values are the defaults in `launch-vllm.sh` and the systemd service. Override with `MAX_LEN`, `MAX_NUM_SEQS`, or `GPU_UTIL` if needed. The old 0.95 value is ignored because it does not leave enough KV cache for the full 262k context.
+These values are the defaults in `launch-vllm.sh` and the systemd service. The Qwen3.8 model is multimodal; the default vision/video encoder budget consumes GPU memory that is required for the full 262k text context on a 32 GB card. Override with `MAX_LEN`, `MAX_NUM_SEQS`, `GPU_UTIL`, or `ENABLE_MM=1` if needed.
 
 ## Quick Start
 
@@ -57,8 +58,11 @@ journalctl -u qwen-vllm -f
 ## Overrides
 
 ```bash
-# Temporary
+# Temporary shorter context / higher concurrency
 MAX_NUM_SEQS=16 MAX_LEN=131072 /opt/launch-vllm.sh
+
+# Re-enable multimodal (may not fit 262k)
+ENABLE_MM=1 /opt/launch-vllm.sh
 
 # Permanent (systemd drop-in)
 mkdir -p /etc/systemd/system/qwen-vllm.service.d
