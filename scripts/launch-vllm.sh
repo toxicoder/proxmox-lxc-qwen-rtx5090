@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Launch vLLM serving a Qwen model (Qwen3.8-27B-NVFP4 or Qwen4-35B-A3B-NVFP4).
 # Run INSIDE the LXC.
-# Default: Qwen3.8-27B-NVFP4 at 262144 context length, max-num-seqs 8
-# GPU memory utilization defaults to 1.0 so the extensible KV cache can use
-# the full measured free memory. The old 0.95 default is ignored.
-# Override with: GPU_UTIL=0.98 ./launch-vllm.sh
+# Default: Qwen3.8-27B-NVFP4 at 262144 context, max-num-seqs 8, GPU util 1.0
+# Multimodal encoder is disabled by default to free KV cache for the full 262k.
+# Override: ENABLE_MM=1 ./launch-vllm.sh   (re-enables image/video)
+# Override GPU: GPU_UTIL=0.98 ./launch-vllm.sh
 set -euo pipefail
 
 log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
@@ -32,6 +32,7 @@ done
 MODEL="${MODEL:-/models/Qwen3.8-27B-NVFP4}"
 PORT="${PORT:-8000}"
 VENV="${VENV:-/opt/vllm-venv}"
+ENABLE_MM="${ENABLE_MM:-0}"
 
 # Intended defaults: 262,144 token context window
 if [[ "${MODEL}" == *Qwen4* ]]; then
@@ -44,13 +45,27 @@ else
   CONTEXT_NOTE="Qwen3.8 → 262k context, max-num-seqs 8"
 fi
 
-# Force 1.0 by default so the 262k context fits.
-# Ignore the old hardcoded 0.95 that was too low.
-# Only honor GPU_UTIL if the user explicitly sets a different value.
+# Always use 1.0 unless the user sets a different non-0.95 value.
+# The old 0.95 default left only ~7.8 GiB KV cache (needs ~8.45 GiB for 262k).
 EFFECTIVE_GPU_UTIL="1.0"
 if [[ -n "${GPU_UTIL:-}" && "${GPU_UTIL}" != "0.95" ]]; then
   EFFECTIVE_GPU_UTIL="${GPU_UTIL}"
 fi
+
+MM_FLAGS=()
+if [[ "${ENABLE_MM}" == "1" ]]; then
+  CONTEXT_NOTE="${CONTEXT_NOTE}, multimodal enabled"
+else
+  # Disable image/video encoder to free significant GPU memory for KV cache.
+  # The Qwen3.8 model is multimodal; the default encoder budget (16k tokens)
+  # plus processor cache eats into the space needed for 262k text context.
+  MM_FLAGS=(
+    --limit-mm-per-prompt '{"image": 0, "video": 0}'
+    --mm-processor-cache-gb 0
+  )
+  CONTEXT_NOTE="${CONTEXT_NOTE}, multimodal disabled (text-only)"
+fi
+
 CONTEXT_NOTE="${CONTEXT_NOTE}, GPU util ${EFFECTIVE_GPU_UTIL}"
 
 if [[ "${LONG_CONTEXT}" -eq 1 ]]; then
@@ -100,17 +115,24 @@ log "Model: ${MODEL}"
 log "Max context: ${MAX_LEN}  max-num-seqs: ${MAX_NUM_SEQS}  GPU util: ${EFFECTIVE_GPU_UTIL}"
 log "KV cache dtype: ${KV_CACHE_DTYPE}"
 
-exec vllm serve "${MODEL}" \
-  --host 0.0.0.0 \
-  --port "${PORT}" \
-  --gpu-memory-utilization "${EFFECTIVE_GPU_UTIL}" \
-  --max-model-len "${MAX_LEN}" \
-  --max-num-seqs "${MAX_NUM_SEQS}" \
-  --kv-cache-dtype "${KV_CACHE_DTYPE}" \
-  --enable-chunked-prefill \
-  --enable-prefix-caching \
-  --reasoning-parser "${REASONING_PARSER}" \
-  --enable-auto-tool-choice \
-  --tool-call-parser "${TOOL_PARSER}" \
-  --attention-backend TRITON_ATTN \
+# Build and log the exact command so we can verify what is actually passed
+CMD=(
+  vllm serve "${MODEL}"
+  --host 0.0.0.0
+  --port "${PORT}"
+  --gpu-memory-utilization "${EFFECTIVE_GPU_UTIL}"
+  --max-model-len "${MAX_LEN}"
+  --max-num-seqs "${MAX_NUM_SEQS}"
+  --kv-cache-dtype "${KV_CACHE_DTYPE}"
+  --enable-chunked-prefill
+  --enable-prefix-caching
+  --reasoning-parser "${REASONING_PARSER}"
+  --enable-auto-tool-choice
+  --tool-call-parser "${TOOL_PARSER}"
+  --attention-backend TRITON_ATTN
+  "${MM_FLAGS[@]}"
   "${EXTRA_FLAGS[@]}"
+)
+
+log "Command: ${CMD[*]}"
+exec "${CMD[@]}"
