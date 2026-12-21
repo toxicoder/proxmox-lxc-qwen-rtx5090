@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Install and enable a systemd service that starts vLLM on container boot.
 # Run INSIDE the LXC. Idempotent. Shell access remains available.
-# Defaults to 262144 context length, max-num-seqs 8, GPU util 0.95.
+# Defaults to 262144 context length, max-num-seqs 8.
+# GPU memory utilization is left unset so vLLM 0.34+ extensible KV cache
+# can size itself from measured free memory (defaults to 1.0 on CUDA).
 set -euo pipefail
 
 log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
@@ -43,7 +45,6 @@ Type=simple
 User=root
 Environment="MODEL=${MODEL}"
 Environment="MAX_LEN=262144"
-Environment="GPU_UTIL=0.95"
 Environment="MAX_NUM_SEQS=8"
 Environment="VLLM_ATTENTION_BACKEND=TRITON_ATTN"
 Environment="VLLM_USE_FLASHINFER_SAMPLER=0"
