@@ -12,7 +12,7 @@ All scripts are safe to re-run.
 |------|-------|
 | Model | `RadixArk/Qwen4-35B-A3B-NVFP4` |
 | Context length | **262,144** |
-| Max sequences | **2** (tok/s tuned) |
+| Max sequences | **2** (tok/s tuned, supports 2 concurrent streams) |
 | Max batched tokens | **2048** |
 | GPU memory util | **1.0** (vLLM 0.34+ extensible KV cache) |
 | Multimodal | **enabled** (vision, images capped at ~4 MP) |
@@ -22,6 +22,25 @@ All scripts are safe to re-run.
 | CTID | 200 |
 
 These values are the defaults in `launch-vllm.sh` and the systemd service. Requires ~25 GiB free host RAM for the FP8 PLE/n-gram table offload. Override with `MAX_LEN`, `MAX_NUM_SEQS`, `GPU_UTIL`, or `ENABLE_MM=0` if needed.
+
+## Concurrency
+
+The default `max-num-seqs=2` means the server can handle **up to 2 concurrent streams/requests**.
+
+- **Short-to-medium contexts**: Two concurrent streams work well and are the intended default for balanced tok/s on a single RTX 5090.
+- **Long contexts (near 262k)**: Memory pressure rises. Two full-length 262k requests may not fit simultaneously in the remaining KV cache; one or both can be limited or queued. In that case lower `MAX_NUM_SEQS` or `MAX_LEN`.
+- **Higher concurrency**: Increase `MAX_NUM_SEQS` (e.g. 4 or 8). This trades per-request speed for more parallel capacity and often requires a shorter max context to stay within 32 GB VRAM.
+
+Examples:
+```bash
+# Temporary higher concurrency with shorter context
+MAX_NUM_SEQS=4 MAX_LEN=131072 /opt/launch-vllm.sh
+
+# Single-stream max speed
+MAX_NUM_SEQS=1 /opt/launch-vllm.sh
+```
+
+The secondary Qwen3.8 path defaults to `max-num-seqs=4`.
 
 ## Quick Start
 
@@ -68,7 +87,7 @@ MAX_NUM_SEQS=8 MAX_LEN=131072 /opt/launch-vllm.sh
 # Force text-only on Qwen4
 ENABLE_MM=0 /opt/launch-vllm.sh
 
-# Permanent (systemd drop-in) — example of reducing context
+# Permanent (systemd drop-in) — example of reducing context / raising concurrency
 mkdir -p /etc/systemd/system/qwen-vllm.service.d
 cat > /etc/systemd/system/qwen-vllm.service.d/override.conf << 'EOF'
 [Service]
