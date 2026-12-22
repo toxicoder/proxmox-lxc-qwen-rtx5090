@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Install vLLM inside the container. Idempotent.
 # Fully safe under `set -u` even when piped to bash.
-# Prefers vLLM >=0.35 for native Qwen4 MoE support (MTP + vision).
-# Falls back to >=0.34 if needed. Also upgrades transformers for qwen4_moe.
+#
+# Qwen4-35B-A3B requires a vLLM nightly (or the vllm/vllm-openai:qwen4 image).
+# Stable 0.34/0.35 fall back to the generic Transformers backend, which
+# does not support MTP on multimodal models and loses tok/s.
+# Official recipe: min_vllm_version 0.36.0, nightly_required: true.
 set -euo pipefail
 
 # Self-contained logging
@@ -39,19 +42,19 @@ source "${VENV}/bin/activate"
 
 pip install --upgrade pip
 
-# Prefer a version with native Qwen4 MoE (MTP works). Fall back if unavailable.
-if ! pip install "vllm>=0.35.0"; then
-  log_warn "vLLM >=0.35 not available; falling back to >=0.34 (MTP disabled for Qwen4)."
-  pip install "vllm>=0.34.0"
+# Prefer the nightly that has native Qwen4MoeForConditionalGeneration + MTP.
+# Falls back to the latest stable if the nightly index is unreachable.
+log "Installing vLLM nightly (required for native Qwen4 MoE + MTP)..."
+if ! pip install --pre --upgrade vllm --extra-index-url https://wheels.vllm.ai/nightly; then
+  log_warn "Nightly install failed; falling back to latest stable (MTP may be unavailable)."
+  pip install --upgrade "vllm>=0.35.0" || pip install --upgrade "vllm>=0.34.0"
 fi
 
-# Qwen4 (qwen4_moe) needs a recent transformers. Upgrade after vLLM so we
-# override any older pin that vLLM pulled.
-log "Ensuring transformers recognizes qwen4_moe (Qwen4)..."
-pip install --upgrade "transformers>=5.0" || pip install --upgrade git+https://github.com/huggingface/transformers.git
+# Ensure transformers recognizes qwen4_moe.
+log "Ensuring transformers recognizes qwen4_moe..."
+pip install --upgrade "transformers>=5.0" || true
 
 log_ok "vLLM installed."
-log_ok "transformers upgraded for Qwen4 support."
+log "Verify native Qwen4 support with: python -c \"import vllm; print(vllm.__version__)\""
 log "Activate with: source ${VENV}/bin/activate"
-log "Then use scripts/launch-vllm.sh (copy it in if needed)."
-log "If you upgraded past 0.34, you can re-enable MTP with ENABLE_MTP=1."
+log "Then use scripts/launch-vllm.sh."
