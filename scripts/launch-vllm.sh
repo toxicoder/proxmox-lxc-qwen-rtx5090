@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
 # Launch vLLM serving a Qwen model (Qwen3.8-27B-NVFP4 or Qwen4-35B-A3B-NVFP4).
 # Run INSIDE the LXC.
-# Qwen3.8-27B-NVFP4 defaults (optimal for full 262144 context on RTX 5090):
-#   max-model-len 262144, max-num-seqs 4, GPU util 1.0 (extensible KV),
-#   multimodal disabled, max-num-batched-tokens 4096, FP8 KV, expandable segments.
-# Override: ENABLE_MM=1 ./launch-vllm.sh   (re-enables image/video)
-# Override GPU: GPU_UTIL=0.98 ./launch-vllm.sh
+#
+# Qwen3.8-27B-NVFP4 defaults (primary, optimal full 262144 on RTX 5090):
+#   max-model-len 262144, max-num-seqs 4, GPU util 1.0, multimodal disabled,
+#   max-num-batched-tokens 4096, FP8 KV, expandable segments.
+#
+# Qwen4-35B-A3B-NVFP4 defaults (optional secondary):
+#   max-model-len 262144, vision enabled (4 MP pixel cap), NVFP4 KV, MTP-3,
+#   max-num-seqs 4, max-num-batched-tokens 2048, GPU util 1.0.
+#   Requires ~25 GiB free host RAM for PLE offload.
+#
+# Overrides:
+#   ENABLE_MM=1 ./launch-vllm.sh          # force multimodal on Qwen3.8
+#   GPU_UTIL=0.98 ./launch-vllm.sh
 set -euo pipefail
 
 log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
@@ -35,27 +43,37 @@ PORT="${PORT:-8000}"
 VENV="${VENV:-/opt/vllm-venv}"
 ENABLE_MM="${ENABLE_MM:-0}"
 
-# Optimal defaults for Qwen3.8-27B-NVFP4 @ 262144 on RTX 5090
+# Prefer 1.0 so vLLM 0.34+ extensible KV cache measures after warmup.
+EFFECTIVE_GPU_UTIL="${GPU_UTIL:-1.0}"
+
+# Model-specific defaults
 if [[ "${MODEL}" == *Qwen4* ]]; then
+  # Optimal secondary: full 262k + vision on RTX 5090
   MAX_LEN="${MAX_LEN:-262144}"
   MAX_NUM_SEQS="${MAX_NUM_SEQS:-4}"
   MAX_NUM_BATCHED_TOKENS="${MAX_NUM_BATCHED_TOKENS:-2048}"
-  CONTEXT_NOTE="Qwen4 → 262k context, max-num-seqs 4"
+  ENABLE_MM=1   # vision always on for Qwen4 secondary option
+  CONTEXT_NOTE="Qwen4 → 262k context, vision enabled, max-num-seqs 4"
 else
-  # Qwen3.8-27B: most reliable full-262k config on single 5090
+  # Primary Qwen3.8
   MAX_LEN="${MAX_LEN:-262144}"
   MAX_NUM_SEQS="${MAX_NUM_SEQS:-4}"
   MAX_NUM_BATCHED_TOKENS="${MAX_NUM_BATCHED_TOKENS:-4096}"
   CONTEXT_NOTE="Qwen3.8 → 262k context, max-num-seqs 4"
 fi
 
-# Prefer 1.0 (or unset) so vLLM 0.34+ extensible KV cache measures after warmup.
-# Explicit 0.95 was the previous failure mode (~7.8 GiB available vs ~8.45 needed).
-EFFECTIVE_GPU_UTIL="${GPU_UTIL:-1.0}"
-
 MM_FLAGS=()
 if [[ "${ENABLE_MM}" == "1" ]]; then
-  CONTEXT_NOTE="${CONTEXT_NOTE}, multimodal enabled"
+  if [[ "${MODEL}" == *Qwen4* ]]; then
+    # Cap images at ~4 MP so the vision encoder does not eat the 262k budget.
+    # Video shares the same encoder budget.
+    MM_FLAGS=(
+      --mm-processor-kwargs '{"size": {"longest_edge": 4194304, "shortest_edge": 65536}}'
+    )
+    CONTEXT_NOTE="${CONTEXT_NOTE}, vision on (4 MP cap)"
+  else
+    CONTEXT_NOTE="${CONTEXT_NOTE}, multimodal enabled"
+  fi
 else
   # Disable image/video encoder to free GPU memory required for 262k text context.
   MM_FLAGS=(
@@ -101,11 +119,14 @@ if [[ "${MODEL}" == *Qwen4* ]]; then
   TOOL_PARSER="qwen4"
   KV_CACHE_DTYPE="nvfp4"
   EXTRA_FLAGS+=(
+    --trust-remote-code
+    --disable-flashinfer-autotune
     "--attention-config.indexer_kv_dtype" "fp8"
     "--speculative-config" '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
   )
-  log "Detected Qwen4 model — using qwen4 parsers, NVFP4 KV cache, and MTP speculative decoding."
-  log "Note: For maximum speed on RTX 5090 prefer SGLang (see launch-sglang.sh)."
+  log "Detected Qwen4 model — using qwen4 parsers, NVFP4 KV, MTP-3, and vision (4 MP cap)."
+  log "PLE table is offloaded to host RAM (~25 GiB required)."
+  log "Note: For maximum decode speed consider SGLang (see launch-sglang.sh)."
 else
   log "Using Qwen3-compatible parsers and FP8 KV cache (calibrated on this checkpoint)."
 fi
