@@ -17,6 +17,7 @@
 #   ENABLE_MM=0 ./launch-vllm.sh          # force text-only on Qwen4
 #   GPU_UTIL=0.98 ./launch-vllm.sh
 #   MAX_NUM_SEQS=1 ./launch-vllm.sh       # single-stream max speed
+# Cache-bust marker: 2026-12-22T16:45
 set -euo pipefail
 
 log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
