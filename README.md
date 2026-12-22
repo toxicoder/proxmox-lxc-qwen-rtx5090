@@ -1,23 +1,25 @@
 # Proxmox LXC for Qwen3.8-27B NVFP4 on RTX 5090
 
-Reproducible, idempotent setup for serving **Qwen3.8-27B NVFP4** at **262,144 token context** on an NVIDIA RTX 5090 inside a Proxmox LXC.
+Reproducible, idempotent setup for serving **Qwen3.8-27B NVFP4** at **full native 262,144 token context** on an NVIDIA RTX 5090 inside a Proxmox LXC.
 
 All scripts are safe to re-run.
 
-## Defaults
+## Defaults (optimal for Qwen3.8-27B on single RTX 5090)
 
 | Item | Value |
 |------|-------|
 | Model | `nvidia/Qwen3.8-27B-NVFP4` |
 | Context length | **262,144** |
-| Max sequences | **8** |
-| GPU memory util | **1.0** |
-| Multimodal | **disabled** (text-only; frees encoder cache for 262k) |
+| Max sequences | **4** |
+| Max batched tokens | **4096** |
+| GPU memory util | **1.0** (vLLM 0.34+ extensible KV cache) |
+| Multimodal | **disabled** (text-only; frees encoder budget) |
+| KV cache | **fp8** (calibrated scales shipped with checkpoint) |
 | Port | 8000 (OpenAI-compatible) |
 | Engine | vLLM |
 | CTID | 200 |
 
-These values are the defaults in `launch-vllm.sh` and the systemd service. The Qwen3.8 model is multimodal; the default vision/video encoder budget consumes GPU memory that is required for the full 262k text context on a 32 GB card. Override with `MAX_LEN`, `MAX_NUM_SEQS`, `GPU_UTIL`, or `ENABLE_MM=1` if needed.
+These values are the defaults in `launch-vllm.sh` and the systemd service. Weights occupy ~19.8–21 GiB; FP8 KV for a full 262k request needs ~8.45 GiB. Disabling the multimodal encoder + GPU util 1.0 + expandable segments leaves enough headroom. Override with `MAX_LEN`, `MAX_NUM_SEQS`, `GPU_UTIL`, or `ENABLE_MM=1` if needed.
 
 ## Quick Start
 
@@ -45,7 +47,7 @@ curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/06-enable-autostart.sh?$(date +%s)" | bash
 ```
 
-The service starts automatically on container boot at the 262k default. Shell access via `pct enter` is unchanged.
+The service starts automatically on container boot at the optimal 262k defaults. Shell access via `pct enter` is unchanged.
 
 ### 3. Verify
 
@@ -59,7 +61,7 @@ journalctl -u qwen-vllm -f
 
 ```bash
 # Temporary shorter context / higher concurrency
-MAX_NUM_SEQS=16 MAX_LEN=131072 /opt/launch-vllm.sh
+MAX_NUM_SEQS=8 MAX_LEN=131072 /opt/launch-vllm.sh
 
 # Re-enable multimodal (may not fit 262k)
 ENABLE_MM=1 /opt/launch-vllm.sh
@@ -69,7 +71,7 @@ mkdir -p /etc/systemd/system/qwen-vllm.service.d
 cat > /etc/systemd/system/qwen-vllm.service.d/override.conf << 'EOF'
 [Service]
 Environment="MAX_LEN=131072"
-Environment="MAX_NUM_SEQS=16"
+Environment="MAX_NUM_SEQS=8"
 EOF
 systemctl daemon-reload
 systemctl restart qwen-vllm
