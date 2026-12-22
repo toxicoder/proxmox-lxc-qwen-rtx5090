@@ -13,15 +13,62 @@ All scripts are safe to re-run.
 | Model | `RadixArk/Qwen4-35B-A3B-NVFP4` |
 | Context length | **262,144** |
 | Max sequences | **2** (tok/s tuned, supports 2 concurrent streams) |
-| Max batched tokens | **2048** |
-| GPU memory util | **1.0** (vLLM 0.34+ extensible KV cache) |
+| Max batched tokens | **4096** (gives MTP-3 enough prefill headroom) |
+| GPU memory util | **1.0** (vLLM extensible KV cache) |
 | Multimodal | **enabled** (vision, images capped at ~4 MP) |
 | KV cache | **nvfp4** + MTP-3 speculative decoding |
 | Port | 8000 (OpenAI-compatible) |
-| Engine | vLLM |
+| Engine | vLLM (nightly / 0.36+ for native Qwen4 MoE) |
 | CTID | 200 |
 
-These values are the defaults in `launch-vllm.sh` and the systemd service. Requires ~25 GiB free host RAM for the FP8 PLE/n-gram table offload. Override with `MAX_LEN`, `MAX_NUM_SEQS`, `GPU_UTIL`, or `ENABLE_MM=0` if needed.
+These values are the defaults in `launch-vllm.sh` and the systemd service. Requires ~25 GiB free host RAM for the FP8 PLE/n-gram table offload. Override with `MAX_LEN`, `MAX_NUM_SEQS`, `MAX_NUM_BATCHED_TOKENS`, `GPU_UTIL`, or `ENABLE_MM=0` if needed.
+
+## Starting and stopping the backend
+
+All commands below are run **inside the container** (`pct enter 200`).
+
+### Start / stop / restart (systemd — recommended)
+
+The primary Qwen4 service is managed by systemd and starts automatically on container boot.
+
+```bash
+# Start (or start if stopped)
+systemctl start qwen-vllm
+
+# Stop
+systemctl stop qwen-vllm
+
+# Restart (picks up script or env changes)
+systemctl restart qwen-vllm
+
+# Enable / disable boot autostart
+systemctl enable qwen-vllm
+systemctl disable qwen-vllm
+
+# Status and live logs
+systemctl status qwen-vllm
+journalctl -u qwen-vllm -f
+```
+
+### Manual launch (foreground, for testing)
+
+```bash
+# Default primary model (Qwen4, 262k, vision, MTP-3, 4096 batched tokens)
+/opt/launch-vllm.sh
+
+# With overrides
+MAX_NUM_SEQS=1 /opt/launch-vllm.sh
+ENABLE_MM=0 /opt/launch-vllm.sh
+MAX_NUM_BATCHED_TOKENS=8192 /opt/launch-vllm.sh
+```
+
+Stop a foreground process with `Ctrl+C`.
+
+### Quick health check
+
+```bash
+curl http://127.0.0.1:8000/v1/models
+```
 
 ## Concurrency
 
@@ -86,6 +133,9 @@ MAX_NUM_SEQS=8 MAX_LEN=131072 /opt/launch-vllm.sh
 
 # Force text-only on Qwen4
 ENABLE_MM=0 /opt/launch-vllm.sh
+
+# Higher prefill throughput
+MAX_NUM_BATCHED_TOKENS=8192 /opt/launch-vllm.sh
 
 # Permanent (systemd drop-in) — example of reducing context / raising concurrency
 mkdir -p /etc/systemd/system/qwen-vllm.service.d
