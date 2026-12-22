@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
-# Launch vLLM serving a Qwen model (Qwen3.8-27B-NVFP4 or Qwen4-35B-A3B-NVFP4).
+# Launch vLLM serving a Qwen model (Qwen4-35B-A3B-NVFP4 default or Qwen3.8-27B-NVFP4 secondary).
 # Run INSIDE the LXC.
 #
-# Qwen3.8-27B-NVFP4 defaults (primary, optimal full 262144 on RTX 5090):
+# Qwen4-35B-A3B-NVFP4 defaults (primary, optimal on RTX 5090):
+#   max-model-len 262144, vision enabled (4 MP pixel cap), NVFP4 KV, MTP-3,
+#   max-num-seqs 2 (tok/s tuned), max-num-batched-tokens 2048, GPU util 1.0.
+#   Requires ~25 GiB free host RAM for PLE offload.
+#
+# Qwen3.8-27B-NVFP4 (optional secondary):
 #   max-model-len 262144, max-num-seqs 4, GPU util 1.0, multimodal disabled,
 #   max-num-batched-tokens 4096, FP8 KV, expandable segments.
 #
-# Qwen4-35B-A3B-NVFP4 defaults (optional secondary):
-#   max-model-len 262144, vision enabled (4 MP pixel cap), NVFP4 KV, MTP-3,
-#   max-num-seqs 2 (tuned for single-user tok/s), max-num-batched-tokens 2048, GPU util 1.0.
-#   Requires ~25 GiB free host RAM for PLE offload.
-#   For highest tok/s prefer SGLang (launch-sglang.sh).
-#
 # Overrides:
-#   ENABLE_MM=1 ./launch-vllm.sh          # force multimodal on Qwen3.8
+#   ENABLE_MM=0 ./launch-vllm.sh          # force text-only on Qwen4
 #   GPU_UTIL=0.98 ./launch-vllm.sh
 #   MAX_NUM_SEQS=1 ./launch-vllm.sh       # single-stream max speed
 set -euo pipefail
@@ -40,35 +39,35 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-MODEL="${MODEL:-/models/Qwen3.8-27B-NVFP4}"
+MODEL="${MODEL:-/models/Qwen4-35B-A3B-NVFP4}"
 PORT="${PORT:-8000}"
 VENV="${VENV:-/opt/vllm-venv}"
-ENABLE_MM="${ENABLE_MM:-0}"
+ENABLE_MM="${ENABLE_MM:-1}"
 
 # Prefer 1.0 so vLLM 0.34+ extensible KV cache measures after warmup.
 EFFECTIVE_GPU_UTIL="${GPU_UTIL:-1.0}"
 
 # Model-specific defaults
-if [[ "${MODEL}" == *Qwen4* ]]; then
-  # Optional secondary: 262k + vision, tuned for single-user tok/s
-  MAX_LEN="${MAX_LEN:-262144}"
-  MAX_NUM_SEQS="${MAX_NUM_SEQS:-2}"
-  MAX_NUM_BATCHED_TOKENS="${MAX_NUM_BATCHED_TOKENS:-2048}"
-  ENABLE_MM=1   # vision always on for Qwen4 secondary option
-  CONTEXT_NOTE="Qwen4 → 262k context, vision enabled, max-num-seqs 2 (tok/s tuned)"
-else
-  # Primary Qwen3.8
+if [[ "${MODEL}" == *Qwen3.8* || "${MODEL}" == *Qwen3* ]]; then
+  # Secondary Qwen3.8
   MAX_LEN="${MAX_LEN:-262144}"
   MAX_NUM_SEQS="${MAX_NUM_SEQS:-4}"
   MAX_NUM_BATCHED_TOKENS="${MAX_NUM_BATCHED_TOKENS:-4096}"
-  CONTEXT_NOTE="Qwen3.8 → 262k context, max-num-seqs 4"
+  ENABLE_MM=0
+  CONTEXT_NOTE="Qwen3.8 → 262k context, max-num-seqs 4 (text-only)"
+else
+  # Primary Qwen4
+  MAX_LEN="${MAX_LEN:-262144}"
+  MAX_NUM_SEQS="${MAX_NUM_SEQS:-2}"
+  MAX_NUM_BATCHED_TOKENS="${MAX_NUM_BATCHED_TOKENS:-2048}"
+  ENABLE_MM=1
+  CONTEXT_NOTE="Qwen4 → 262k context, vision enabled, max-num-seqs 2 (tok/s tuned)"
 fi
 
 MM_FLAGS=()
 if [[ "${ENABLE_MM}" == "1" ]]; then
   if [[ "${MODEL}" == *Qwen4* ]]; then
     # Cap images at ~4 MP so the vision encoder does not eat the 262k budget.
-    # Video shares the same encoder budget.
     MM_FLAGS=(
       --mm-processor-kwargs '{"size": {"longest_edge": 4194304, "shortest_edge": 65536}}'
     )
@@ -77,7 +76,6 @@ if [[ "${ENABLE_MM}" == "1" ]]; then
     CONTEXT_NOTE="${CONTEXT_NOTE}, multimodal enabled"
   fi
 else
-  # Disable image/video encoder to free GPU memory required for 262k text context.
   MM_FLAGS=(
     --limit-mm-per-prompt '{"image": 0, "video": 0}'
     --mm-processor-cache-gb 0
@@ -135,7 +133,7 @@ if [[ "${MODEL}" == *Qwen4* ]]; then
   )
   log "Detected Qwen4 model — using qwen4 parsers, NVFP4 KV, MTP-3, and vision (4 MP cap)."
   log "PLE table is offloaded to host RAM (~25 GiB required)."
-  log "Note: For highest decode tok/s prefer SGLang (see launch-sglang.sh)."
+  log "Note: For highest decode tok/s consider SGLang (see launch-sglang.sh)."
 else
   log "Using Qwen3-compatible parsers and FP8 KV cache (calibrated on this checkpoint)."
 fi
