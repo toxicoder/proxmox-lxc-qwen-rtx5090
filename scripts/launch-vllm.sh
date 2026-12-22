@@ -4,7 +4,7 @@
 #
 # Qwen4-35B-A3B-NVFP4 defaults (primary, optimal on RTX 5090):
 #   max-model-len 262144, vision enabled (4 MP pixel cap), NVFP4 KV, MTP-3,
-#   max-num-seqs 2 (tok/s tuned), max-num-batched-tokens 2048, GPU util 1.0.
+#   max-num-seqs 2 (tok/s tuned), max-num-batched-tokens 4096, GPU util 1.0.
 #   Requires ~25 GiB free host RAM for PLE offload.
 #   Requires vLLM nightly (or vllm/vllm-openai:qwen4 image) for native
 #   Qwen4MoeForConditionalGeneration + MTP. Stable 0.34 falls back to the
@@ -19,6 +19,7 @@
 #   ENABLE_MTP=0 ./launch-vllm.sh         # disable MTP (debug / older vLLM)
 #   GPU_UTIL=0.98 ./launch-vllm.sh
 #   MAX_NUM_SEQS=1 ./launch-vllm.sh       # single-stream max speed
+#   MAX_NUM_BATCHED_TOKENS=8192 ./launch-vllm.sh  # higher prefill throughput
 set -euo pipefail
 
 log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
@@ -64,7 +65,7 @@ else
   # Primary Qwen4
   MAX_LEN="${MAX_LEN:-262144}"
   MAX_NUM_SEQS="${MAX_NUM_SEQS:-2}"
-  MAX_NUM_BATCHED_TOKENS="${MAX_NUM_BATCHED_TOKENS:-2048}"
+  MAX_NUM_BATCHED_TOKENS="${MAX_NUM_BATCHED_TOKENS:-4096}"
   ENABLE_MM=1
   CONTEXT_NOTE="Qwen4 → 262k context, vision enabled, max-num-seqs 2 (tok/s tuned)"
 fi
