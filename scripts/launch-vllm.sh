@@ -3,14 +3,12 @@
 # Run INSIDE the LXC.
 #
 # Qwen4-35B-A3B-NVFP4 defaults (primary, optimal on RTX 5090):
-#   max-model-len 262144, vision enabled (4 MP pixel cap), NVFP4 KV,
+#   max-model-len 262144, vision enabled (4 MP pixel cap), NVFP4 KV, MTP-3,
 #   max-num-seqs 2 (tok/s tuned), max-num-batched-tokens 2048, GPU util 1.0.
 #   Requires ~25 GiB free host RAM for PLE offload.
-#   Note: vLLM 0.34 has no native Qwen4 MoE implementation and falls back to the
-#   generic Transformers backend, which does not support MTP on multimodal models.
-#   MTP is therefore disabled by default. Upgrade to vLLM >=0.35 (or the qwen4 image)
-#   and set ENABLE_MTP=1 to re-enable it.
-#   Parsers: vLLM 0.34 has no qwen4 parser; we use qwen3 / qwen3_xml.
+#   Requires vLLM nightly (or vllm/vllm-openai:qwen4 image) for native
+#   Qwen4MoeForConditionalGeneration + MTP. Stable 0.34 falls back to the
+#   Transformers backend and cannot do MTP on multimodal models.
 #
 # Qwen3.8-27B-NVFP4 (optional secondary):
 #   max-model-len 262144, max-num-seqs 4, GPU util 1.0, multimodal disabled,
@@ -18,7 +16,7 @@
 #
 # Overrides:
 #   ENABLE_MM=0 ./launch-vllm.sh          # force text-only on Qwen4
-#   ENABLE_MTP=1 ./launch-vllm.sh         # enable MTP (needs native Qwen4 support)
+#   ENABLE_MTP=0 ./launch-vllm.sh         # disable MTP (debug / older vLLM)
 #   GPU_UTIL=0.98 ./launch-vllm.sh
 #   MAX_NUM_SEQS=1 ./launch-vllm.sh       # single-stream max speed
 set -euo pipefail
@@ -49,9 +47,9 @@ MODEL="${MODEL:-/models/Qwen4-35B-A3B-NVFP4}"
 PORT="${PORT:-8000}"
 VENV="${VENV:-/opt/vllm-venv}"
 ENABLE_MM="${ENABLE_MM:-1}"
-ENABLE_MTP="${ENABLE_MTP:-0}"
+ENABLE_MTP="${ENABLE_MTP:-1}"
 
-# Prefer 1.0 so vLLM 0.34+ extensible KV cache measures after warmup.
+# Prefer 1.0 so vLLM extensible KV cache measures after warmup.
 EFFECTIVE_GPU_UTIL="${GPU_UTIL:-1.0}"
 
 # Model-specific defaults
@@ -123,10 +121,9 @@ export VLLM_USE_FLASHINFER_SAMPLER=0
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 # Detect model family for parsers and flags
-# vLLM 0.34 has no dedicated qwen4 parser; Qwen4 uses the same XML tool format
-# as Qwen3-Coder, so qwen3 / qwen3_xml work.
-REASONING_PARSER="qwen3"
-TOOL_PARSER="qwen3_xml"
+# Prefer native qwen4 parsers when available (nightly); fall back to qwen3_xml.
+REASONING_PARSER="qwen4"
+TOOL_PARSER="qwen4"
 KV_CACHE_DTYPE="fp8"
 EXTRA_FLAGS=()
 
@@ -137,21 +134,19 @@ if [[ "${MODEL}" == *Qwen4* ]]; then
     --disable-flashinfer-autotune
     "--attention-config.indexer_kv_dtype" "fp8"
   )
-  # MTP only works on the native Qwen4 implementation (vLLM >=0.35 or qwen4 image).
-  # The Transformers fallback used by 0.34 raises NotImplementedError for multimodal MTP.
   if [[ "${ENABLE_MTP}" == "1" ]]; then
     EXTRA_FLAGS+=(
       "--speculative-config" '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
     )
-    log "Detected Qwen4 model — using qwen3 parsers, NVFP4 KV, MTP-3 (opt-in), and vision (4 MP cap)."
+    log "Detected Qwen4 model — using qwen4 parsers, NVFP4 KV, MTP-3, and vision (4 MP cap)."
   else
-    log "Detected Qwen4 model — using qwen3 parsers, NVFP4 KV, and vision (4 MP cap)."
-    log "MTP disabled (vLLM 0.34 Transformers backend does not support it on multimodal models)."
-    log "Upgrade vLLM >=0.35 and set ENABLE_MTP=1 to re-enable."
+    log "Detected Qwen4 model — using qwen4 parsers, NVFP4 KV, and vision (4 MP cap). MTP disabled."
   fi
   log "PLE table is offloaded to host RAM (~25 GiB required)."
-  log "Note: For highest decode tok/s consider SGLang (see launch-sglang.sh)."
+  log "Note: Requires vLLM nightly for native Qwen4MoeForConditionalGeneration."
 else
+  REASONING_PARSER="qwen3"
+  TOOL_PARSER="qwen3_xml"
   log "Using Qwen3-compatible parsers and FP8 KV cache (calibrated on this checkpoint)."
 fi
 
