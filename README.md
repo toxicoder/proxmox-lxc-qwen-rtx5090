@@ -2,9 +2,11 @@
 
 Reproducible, idempotent setup for serving **Qwen3.8-27B NVFP4** at **full native 262,144 token context** on an NVIDIA RTX 5090 inside a Proxmox LXC.
 
+Optional secondary: **Qwen4-35B-A3B NVFP4** at 262k with vision enabled.
+
 All scripts are safe to re-run.
 
-## Defaults (optimal for Qwen3.8-27B on single RTX 5090)
+## Defaults (primary: Qwen3.8-27B on single RTX 5090)
 
 | Item | Value |
 |------|-------|
@@ -63,7 +65,7 @@ journalctl -u qwen-vllm -f
 # Temporary shorter context / higher concurrency
 MAX_NUM_SEQS=8 MAX_LEN=131072 /opt/launch-vllm.sh
 
-# Re-enable multimodal (may not fit 262k)
+# Re-enable multimodal on Qwen3.8 (may not fit 262k)
 ENABLE_MM=1 /opt/launch-vllm.sh
 
 # Permanent (systemd drop-in)
@@ -77,16 +79,35 @@ systemctl daemon-reload
 systemctl restart qwen-vllm
 ```
 
-## Optional: Qwen4-35B-A3B
+## Optional secondary: Qwen4-35B-A3B NVFP4 (262k + vision)
+
+Best general-purpose MoE option on a single RTX 5090. Uses the RadixArk NVFP4 checkpoint (experts stay on GPU; FP8 PLE/n-gram table is offloaded to host RAM).
+
+**Requirements**
+- ~25 GiB free host RAM for the PLE table
+- vLLM ≥ 0.34 (already required by the install script)
+
+**Launch (optimal defaults: 262144 context, vision enabled with 4 MP cap, NVFP4 KV, MTP-3)**
 
 ```bash
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/05c-download-model.sh?$(date +%s)" | bash -s -- qwen4-35b-a3b-nvfp4
 export MODEL=/models/Qwen4-35B-A3B-NVFP4
 /opt/launch-vllm.sh
-# Prefer SGLang for speed: /opt/launch-sglang.sh
 ```
 
-Experts stay on GPU; FP8 PLE is offloaded (~25 GiB host RAM).
+The launch script automatically:
+- Sets `--max-model-len 262144`
+- Enables vision and caps images at ~4 MP (`--mm-processor-kwargs`) so the encoder does not starve the KV budget
+- Uses NVFP4 KV + MTP-3 speculative decoding + qwen4 parsers
+- Leaves GPU util at 1.0 (extensible KV cache)
+
+For maximum decode speed prefer SGLang instead:
+
+```bash
+/opt/launch-sglang.sh
+```
+
+(SGLang cookbook defaults are more conservative on total tokens; raise `MAX_TOTAL_TOKENS` if you need longer context.)
 
 ## Paths
 
