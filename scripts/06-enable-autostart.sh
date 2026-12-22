@@ -2,7 +2,7 @@
 # Install and enable a systemd service that starts vLLM on container boot.
 # Run INSIDE the LXC. Idempotent. Shell access remains available.
 # Defaults to optimal Qwen4-35B-A3B-NVFP4 settings: 262144 context, vision enabled,
-# max-num-seqs 2, GPU util 1.0, NVFP4 KV, MTP-3.
+# max-num-seqs 2, max-num-batched-tokens 4096, GPU util 1.0, NVFP4 KV, MTP-3.
 set -euo pipefail
 
 log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
@@ -52,7 +52,7 @@ User=root
 Environment="MODEL=${MODEL}"
 Environment="MAX_LEN=262144"
 Environment="MAX_NUM_SEQS=2"
-Environment="MAX_NUM_BATCHED_TOKENS=2048"
+Environment="MAX_NUM_BATCHED_TOKENS=4096"
 Environment="GPU_UTIL=1.0"
 Environment="ENABLE_MM=1"
 Environment="VLLM_ATTENTION_BACKEND=TRITON_ATTN"
