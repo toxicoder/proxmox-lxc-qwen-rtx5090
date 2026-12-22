@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Download a model into the container. Idempotent (skips if already present).
-# Usage: ./05c-download-model.sh [qwen3.8-27b-nvfp4 | qwen4-35b-a3b-nvfp4 | qwen4-35b-a3b-gguf]
-# Default: qwen3.8-27b-nvfp4
+# Usage: ./05c-download-model.sh [qwen4-35b-a3b-nvfp4 | qwen3.8-27b-nvfp4 | qwen4-35b-a3b-gguf]
+# Default: qwen4-35b-a3b-nvfp4
 # Fully safe under set -u. Run INSIDE the LXC.
 set -euo pipefail
 
@@ -19,21 +19,21 @@ if [[ -f /etc/pve/version ]] || command -v pveversion >/dev/null 2>&1; then
   die "This script must be run INSIDE the LXC, not on the Proxmox host."
 fi
 
-MODEL="${1:-qwen3.8-27b-nvfp4}"
+MODEL="${1:-qwen4-35b-a3b-nvfp4}"
 VENV="${VENV:-/opt/vllm-venv}"
 MODEL_DIR="${MODEL_DIR:-/models}"
 
 case "${MODEL}" in
-  qwen3.8-27b-nvfp4)
-    MODEL_ID="nvidia/Qwen3.8-27B-NVFP4"
-    LOCAL_NAME="Qwen3.8-27B-NVFP4"
-    log "Using NVIDIA ModelOpt NVFP4 Qwen3.8-27B (~20-22GB, optimal for RTX 5090)"
-    ;;
   qwen4-35b-a3b-nvfp4)
     MODEL_ID="RadixArk/Qwen4-35B-A3B-NVFP4"
     LOCAL_NAME="Qwen4-35B-A3B-NVFP4"
-    log "Using RadixArk NVFP4 Qwen4-35B-A3B (best option for RTX 5090)."
-    log "Experts stay on GPU; PLE (n-gram) table is offloaded to host RAM."
+    log "Using RadixArk NVFP4 Qwen4-35B-A3B (default, optimal for RTX 5090)."
+    log "Experts stay on GPU; PLE (n-gram) table is offloaded to host RAM (~25 GiB)."
+    ;;
+  qwen3.8-27b-nvfp4)
+    MODEL_ID="nvidia/Qwen3.8-27B-NVFP4"
+    LOCAL_NAME="Qwen3.8-27B-NVFP4"
+    log "Using NVIDIA ModelOpt NVFP4 Qwen3.8-27B (~20-22GB, secondary option)."
     ;;
   qwen4-35b-a3b-gguf)
     MODEL_ID="unsloth/Qwen4-35B-A3B-GGUF"
@@ -42,7 +42,7 @@ case "${MODEL}" in
     log "Using Unsloth Dynamic GGUF Qwen4-35B-A3B (${QUANT})."
     ;;
   *)
-    die "Unknown model: ${MODEL}. Choose: qwen3.8-27b-nvfp4 | qwen4-35b-a3b-nvfp4 | qwen4-35b-a3b-gguf"
+    die "Unknown model: ${MODEL}. Choose: qwen4-35b-a3b-nvfp4 | qwen3.8-27b-nvfp4 | qwen4-35b-a3b-gguf"
     ;;
 esac
 
