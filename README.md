@@ -42,14 +42,14 @@ pct enter 200
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/03-container-userspace.sh?$(date +%s)" | bash
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/04-install-vllm.sh?$(date +%s)" | bash
 
-# Model + launch scripts + autostart
+# Model + launch scripts + autostart (Qwen3.8-27B at 262144 by default)
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/05c-download-model.sh?$(date +%s)" | bash
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/launch-vllm.sh?$(date +%s)" -o /opt/launch-vllm.sh && chmod +x /opt/launch-vllm.sh
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/launch-sglang.sh?$(date +%s)" -o /opt/launch-sglang.sh && chmod +x /opt/launch-sglang.sh
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/06-enable-autostart.sh?$(date +%s)" | bash
 ```
 
-The service starts automatically on container boot at the optimal 262k defaults. Shell access via `pct enter` is unchanged.
+The service starts automatically on container boot at the optimal 262k defaults (no extra flags required). Shell access via `pct enter` is unchanged.
 
 ### 3. Verify
 
@@ -62,13 +62,13 @@ journalctl -u qwen-vllm -f
 ## Overrides
 
 ```bash
-# Temporary shorter context / higher concurrency
+# Temporary shorter context / higher concurrency (still uses the primary model)
 MAX_NUM_SEQS=8 MAX_LEN=131072 /opt/launch-vllm.sh
 
 # Re-enable multimodal on Qwen3.8 (may not fit 262k)
 ENABLE_MM=1 /opt/launch-vllm.sh
 
-# Permanent (systemd drop-in)
+# Permanent (systemd drop-in) — example of reducing context
 mkdir -p /etc/systemd/system/qwen-vllm.service.d
 cat > /etc/systemd/system/qwen-vllm.service.d/override.conf << 'EOF'
 [Service]
@@ -78,6 +78,8 @@ EOF
 systemctl daemon-reload
 systemctl restart qwen-vllm
 ```
+
+To restore the pure 262144 defaults, remove any drop-in and re-run `06-enable-autostart.sh`.
 
 ## Optional secondary: Qwen4-35B-A3B NVFP4 (262k + vision, tok/s optimized)
 
@@ -92,9 +94,12 @@ Uses the RadixArk NVFP4 checkpoint (experts stay on GPU; FP8 PLE/n-gram table is
 **Recommended launch (highest tok/s): SGLang + built-in MTP/NEXTN-3**
 
 ```bash
+# Stop the primary service first (safe even if already stopped)
+systemctl stop qwen-vllm || true
+
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/05c-download-model.sh?$(date +%s)" | bash -s -- qwen4-35b-a3b-nvfp4
 
-# Stops qwen-vllm if running, then starts SGLang (tok/s optimized)
+# Starts SGLang (tok/s optimized). Script also stops qwen-vllm if it is still running.
 /opt/launch-sglang.sh
 
 # 262k context:
@@ -104,6 +109,7 @@ curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090
 **Alternative (vLLM, still 262k + vision):**
 
 ```bash
+systemctl stop qwen-vllm || true
 export MODEL=/models/Qwen4-35B-A3B-NVFP4
 /opt/launch-vllm.sh          # max-num-seqs 2 for better single-user tok/s
 # or MAX_NUM_SEQS=1 /opt/launch-vllm.sh
@@ -115,10 +121,10 @@ The vLLM path automatically:
 - Uses NVFP4 KV + MTP-3 + qwen4 parsers
 - Leaves GPU util at 1.0
 
-**Switch back to primary Qwen3.8:**
+**Switch back to primary Qwen3.8 (262144 defaults):**
 ```bash
 systemctl start qwen-vllm
-# or just reboot — the systemd unit always starts the primary model
+# or reboot — the systemd unit always starts the primary model at 262144
 ```
 
 ## Paths
