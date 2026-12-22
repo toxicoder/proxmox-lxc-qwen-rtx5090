@@ -6,6 +6,8 @@
 #   max-model-len 262144, vision enabled (4 MP pixel cap), NVFP4 KV, MTP-3,
 #   max-num-seqs 2 (tok/s tuned), max-num-batched-tokens 2048, GPU util 1.0.
 #   Requires ~25 GiB free host RAM for PLE offload.
+#   Note: vLLM 0.34 has no dedicated qwen4 parser; we use qwen3 / qwen3_xml
+#   (Qwen4 uses the same Qwen3-Coder XML tool format).
 #
 # Qwen3.8-27B-NVFP4 (optional secondary):
 #   max-model-len 262144, max-num-seqs 4, GPU util 1.0, multimodal disabled,
@@ -116,14 +118,14 @@ export VLLM_USE_FLASHINFER_SAMPLER=0
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 # Detect model family for parsers and flags
+# vLLM 0.34 has no dedicated qwen4 parser; Qwen4 uses the same XML tool format
+# as Qwen3-Coder, so qwen3 / qwen3_xml work.
 REASONING_PARSER="qwen3"
 TOOL_PARSER="qwen3_xml"
 KV_CACHE_DTYPE="fp8"
 EXTRA_FLAGS=()
 
 if [[ "${MODEL}" == *Qwen4* ]]; then
-  REASONING_PARSER="qwen4"
-  TOOL_PARSER="qwen4"
   KV_CACHE_DTYPE="nvfp4"
   EXTRA_FLAGS+=(
     --trust-remote-code
@@ -131,7 +133,7 @@ if [[ "${MODEL}" == *Qwen4* ]]; then
     "--attention-config.indexer_kv_dtype" "fp8"
     "--speculative-config" '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
   )
-  log "Detected Qwen4 model — using qwen4 parsers, NVFP4 KV, MTP-3, and vision (4 MP cap)."
+  log "Detected Qwen4 model — using qwen3 parsers (compatible XML format), NVFP4 KV, MTP-3, and vision (4 MP cap)."
   log "PLE table is offloaded to host RAM (~25 GiB required)."
   log "Note: For highest decode tok/s consider SGLang (see launch-sglang.sh)."
 else
@@ -142,6 +144,7 @@ log "Starting vLLM on 0.0.0.0:${PORT}"
 log "Model: ${MODEL}"
 log "Max context: ${MAX_LEN}  max-num-seqs: ${MAX_NUM_SEQS}  batched-tokens: ${MAX_NUM_BATCHED_TOKENS}  GPU util: ${EFFECTIVE_GPU_UTIL}"
 log "KV cache dtype: ${KV_CACHE_DTYPE}"
+log "Parsers: reasoning=${REASONING_PARSER} tool=${TOOL_PARSER}"
 
 # Build and log the exact command so we can verify what is actually passed
 CMD=(
