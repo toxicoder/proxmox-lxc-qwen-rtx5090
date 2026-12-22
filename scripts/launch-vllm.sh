@@ -8,12 +8,14 @@
 #
 # Qwen4-35B-A3B-NVFP4 defaults (optional secondary):
 #   max-model-len 262144, vision enabled (4 MP pixel cap), NVFP4 KV, MTP-3,
-#   max-num-seqs 4, max-num-batched-tokens 2048, GPU util 1.0.
+#   max-num-seqs 2 (tuned for single-user tok/s), max-num-batched-tokens 2048, GPU util 1.0.
 #   Requires ~25 GiB free host RAM for PLE offload.
+#   For highest tok/s prefer SGLang (launch-sglang.sh).
 #
 # Overrides:
 #   ENABLE_MM=1 ./launch-vllm.sh          # force multimodal on Qwen3.8
 #   GPU_UTIL=0.98 ./launch-vllm.sh
+#   MAX_NUM_SEQS=1 ./launch-vllm.sh       # single-stream max speed
 set -euo pipefail
 
 log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
@@ -48,12 +50,12 @@ EFFECTIVE_GPU_UTIL="${GPU_UTIL:-1.0}"
 
 # Model-specific defaults
 if [[ "${MODEL}" == *Qwen4* ]]; then
-  # Optimal secondary: full 262k + vision on RTX 5090
+  # Optional secondary: 262k + vision, tuned for single-user tok/s
   MAX_LEN="${MAX_LEN:-262144}"
-  MAX_NUM_SEQS="${MAX_NUM_SEQS:-4}"
+  MAX_NUM_SEQS="${MAX_NUM_SEQS:-2}"
   MAX_NUM_BATCHED_TOKENS="${MAX_NUM_BATCHED_TOKENS:-2048}"
   ENABLE_MM=1   # vision always on for Qwen4 secondary option
-  CONTEXT_NOTE="Qwen4 → 262k context, vision enabled, max-num-seqs 4"
+  CONTEXT_NOTE="Qwen4 → 262k context, vision enabled, max-num-seqs 2 (tok/s tuned)"
 else
   # Primary Qwen3.8
   MAX_LEN="${MAX_LEN:-262144}"
@@ -99,6 +101,13 @@ if [[ ! -d "${MODEL}" && ! -f "${MODEL}" ]]; then
   die "Model path does not exist: ${MODEL}\nRun the download script first."
 fi
 
+# Mutual exclusion: stop any SGLang server on the same port
+if pgrep -f "sglang.launch_server" >/dev/null 2>&1; then
+  log "Stopping existing SGLang process so only one model runs..."
+  pkill -f "sglang.launch_server" || true
+  sleep 2
+fi
+
 # shellcheck disable=SC1091
 source "${VENV}/bin/activate"
 
@@ -126,7 +135,7 @@ if [[ "${MODEL}" == *Qwen4* ]]; then
   )
   log "Detected Qwen4 model — using qwen4 parsers, NVFP4 KV, MTP-3, and vision (4 MP cap)."
   log "PLE table is offloaded to host RAM (~25 GiB required)."
-  log "Note: For maximum decode speed consider SGLang (see launch-sglang.sh)."
+  log "Note: For highest decode tok/s prefer SGLang (see launch-sglang.sh)."
 else
   log "Using Qwen3-compatible parsers and FP8 KV cache (calibrated on this checkpoint)."
 fi
