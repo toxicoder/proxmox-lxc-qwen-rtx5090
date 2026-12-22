@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Install vLLM inside the container. Idempotent.
 # Fully safe under `set -u` even when piped to bash.
-# Requires vLLM >=0.34 for extensible KV cache (measures after warmup, default util 1.0).
-# Also installs a recent transformers that recognizes qwen4_moe (Qwen4).
+# Prefers vLLM >=0.35 for native Qwen4 MoE support (MTP + vision).
+# Falls back to >=0.34 if needed. Also upgrades transformers for qwen4_moe.
 set -euo pipefail
 
 # Self-contained logging
@@ -38,14 +38,20 @@ fi
 source "${VENV}/bin/activate"
 
 pip install --upgrade pip
-pip install "vllm>=0.34.0"
+
+# Prefer a version with native Qwen4 MoE (MTP works). Fall back if unavailable.
+if ! pip install "vllm>=0.35.0"; then
+  log_warn "vLLM >=0.35 not available; falling back to >=0.34 (MTP disabled for Qwen4)."
+  pip install "vllm>=0.34.0"
+fi
 
 # Qwen4 (qwen4_moe) needs a recent transformers. Upgrade after vLLM so we
 # override any older pin that vLLM pulled.
 log "Ensuring transformers recognizes qwen4_moe (Qwen4)..."
 pip install --upgrade "transformers>=5.0" || pip install --upgrade git+https://github.com/huggingface/transformers.git
 
-log_ok "vLLM >=0.34 installed (extensible KV cache enabled by default)."
+log_ok "vLLM installed."
 log_ok "transformers upgraded for Qwen4 support."
 log "Activate with: source ${VENV}/bin/activate"
 log "Then use scripts/launch-vllm.sh (copy it in if needed)."
+log "If you upgraded past 0.34, you can re-enable MTP with ENABLE_MTP=1."
