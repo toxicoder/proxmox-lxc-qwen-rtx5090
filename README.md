@@ -2,7 +2,7 @@
 
 Reproducible, idempotent setup for serving **Qwen3.8-27B NVFP4** at **full native 262,144 token context** on an NVIDIA RTX 5090 inside a Proxmox LXC.
 
-Optional secondary: **Qwen4-35B-A3B NVFP4** at 262k with vision enabled.
+**Optional secondary** (not the default): **Qwen4-35B-A3B NVFP4** at 262k with vision enabled, optimized for tok/s. Only one model runs at a time.
 
 All scripts are safe to re-run.
 
@@ -79,35 +79,47 @@ systemctl daemon-reload
 systemctl restart qwen-vllm
 ```
 
-## Optional secondary: Qwen4-35B-A3B NVFP4 (262k + vision)
+## Optional secondary: Qwen4-35B-A3B NVFP4 (262k + vision, tok/s optimized)
 
-Best general-purpose MoE option on a single RTX 5090. Uses the RadixArk NVFP4 checkpoint (experts stay on GPU; FP8 PLE/n-gram table is offloaded to host RAM).
+**Not the default.** Only one model runs at a time. Launching either script stops the other.
+
+Uses the RadixArk NVFP4 checkpoint (experts stay on GPU; FP8 PLE/n-gram table is offloaded to host RAM). Optimized for decode speed on a single RTX 5090.
 
 **Requirements**
 - ~25 GiB free host RAM for the PLE table
-- vLLM ≥ 0.34 (already required by the install script)
+- SGLang installed (recommended for max tok/s) or vLLM ≥ 0.34
 
-**Launch (optimal defaults: 262144 context, vision enabled with 4 MP cap, NVFP4 KV, MTP-3)**
+**Recommended launch (highest tok/s): SGLang + built-in MTP/NEXTN-3**
 
 ```bash
 curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/05c-download-model.sh?$(date +%s)" | bash -s -- qwen4-35b-a3b-nvfp4
-export MODEL=/models/Qwen4-35B-A3B-NVFP4
-/opt/launch-vllm.sh
+
+# Stops qwen-vllm if running, then starts SGLang (tok/s optimized)
+/opt/launch-sglang.sh
+
+# 262k context:
+/opt/launch-sglang.sh --long-context
 ```
 
-The launch script automatically:
-- Sets `--max-model-len 262144`
-- Enables vision and caps images at ~4 MP (`--mm-processor-kwargs`) so the encoder does not starve the KV budget
-- Uses NVFP4 KV + MTP-3 speculative decoding + qwen4 parsers
-- Leaves GPU util at 1.0 (extensible KV cache)
-
-For maximum decode speed prefer SGLang instead:
+**Alternative (vLLM, still 262k + vision):**
 
 ```bash
-/opt/launch-sglang.sh
+export MODEL=/models/Qwen4-35B-A3B-NVFP4
+/opt/launch-vllm.sh          # max-num-seqs 2 for better single-user tok/s
+# or MAX_NUM_SEQS=1 /opt/launch-vllm.sh
 ```
 
-(SGLang cookbook defaults are more conservative on total tokens; raise `MAX_TOTAL_TOKENS` if you need longer context.)
+The vLLM path automatically:
+- Sets `--max-model-len 262144`
+- Enables vision and caps images at ~4 MP so the encoder does not starve the KV budget
+- Uses NVFP4 KV + MTP-3 + qwen4 parsers
+- Leaves GPU util at 1.0
+
+**Switch back to primary Qwen3.8:**
+```bash
+systemctl start qwen-vllm
+# or just reboot — the systemd unit always starts the primary model
+```
 
 ## Paths
 
