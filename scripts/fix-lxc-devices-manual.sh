@@ -16,19 +16,27 @@ CONF="/etc/pve/lxc/${CTID}.conf"
 [[ $EUID -eq 0 ]] || die "Run as root on the Proxmox host."
 [[ -f "${CONF}" ]] || die "Config ${CONF} not found."
 
-# Collect unique major numbers from existing NVIDIA devices
-declare -A majors
+# Collect unique major numbers using a regular array (safer under set -u)
+majors=()
 collect_majors() {
-  local path
+  local path major
   for path in /dev/nvidia* /dev/nvidia-caps/*; do
     [[ -e "${path}" ]] || continue
-    local major
     major=$(stat -c '%t' "${path}" 2>/dev/null || true)
     if [[ -n "${major}" && "${major}" != "0" ]]; then
-      # Convert hex to decimal
       major=$((16#${major}))
-      majors["${major}"]=1
-      log "  Found major ${major} for ${path}"
+      # Add only if not already present
+      local found=0
+      for existing in "${majors[@]+${majors[@]}}"; do
+        if [[ "$existing" == "$major" ]]; then
+          found=1
+          break
+        fi
+      done
+      if [[ $found -eq 0 ]]; then
+        majors+=("$major")
+        log "  Found major ${major} for ${path}"
+      fi
     fi
   done
 }
@@ -42,17 +50,12 @@ sed -i '/^dev[0-9]*:/d' "${CONF}"
 log "Detecting NVIDIA device majors..."
 collect_majors
 
-# Safe check under set -u (empty assoc arrays can be unbound on some bash)
-majors_count=0
-if [[ -v majors[@] ]]; then
-  majors_count=${#majors[@]}
-fi
-if [[ $majors_count -eq 0 ]]; then
+if [[ ${#majors[@]} -eq 0 ]]; then
   log_warn "No NVIDIA device nodes detected on host. Falling back to common majors only."
   log_warn "Confirm the driver is loaded: nvidia-smi && ls -l /dev/nvidia*"
 else
   log "Writing cgroup2 allow rules for detected majors..."
-  for major in "${!majors[@]}"; do
+  for major in "${majors[@]}"; do
     if ! grep -q "lxc.cgroup2.devices.allow: c ${major}:" "${CONF}"; then
       echo "lxc.cgroup2.devices.allow: c ${major}:* rwm" >> "${CONF}"
       log "  added allow for major ${major}"
