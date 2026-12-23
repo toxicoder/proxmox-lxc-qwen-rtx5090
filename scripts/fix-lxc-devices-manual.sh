@@ -42,23 +42,29 @@ sed -i '/^dev[0-9]*:/d' "${CONF}"
 log "Detecting NVIDIA device majors..."
 collect_majors
 
-if [[ ${#majors[@]} -eq 0 ]]; then
-  die "No NVIDIA device nodes found on host. Is the driver loaded? Run nvidia-smi on the host."
+# Safe check under set -u (empty assoc arrays can be unbound on some bash)
+majors_count=0
+if [[ -v majors[@] ]]; then
+  majors_count=${#majors[@]}
 fi
-
-log "Writing cgroup2 allow rules for detected majors..."
-for major in "${!majors[@]}"; do
-  if ! grep -q "lxc.cgroup2.devices.allow: c ${major}:" "${CONF}"; then
-    echo "lxc.cgroup2.devices.allow: c ${major}:* rwm" >> "${CONF}"
-    log "  added allow for major ${major}"
-  fi
-done
+if [[ $majors_count -eq 0 ]]; then
+  log_warn "No NVIDIA device nodes detected on host. Falling back to common majors only."
+  log_warn "Confirm the driver is loaded: nvidia-smi && ls -l /dev/nvidia*"
+else
+  log "Writing cgroup2 allow rules for detected majors..."
+  for major in "${!majors[@]}"; do
+    if ! grep -q "lxc.cgroup2.devices.allow: c ${major}:" "${CONF}"; then
+      echo "lxc.cgroup2.devices.allow: c ${major}:* rwm" >> "${CONF}"
+      log "  added allow for major ${major}"
+    fi
+  done
+fi
 
 if ! grep -q "lxc.apparmor.profile: unconfined" "${CONF}"; then
   echo "lxc.apparmor.profile: unconfined" >> "${CONF}"
 fi
 
-# Also ensure common ones as fallback
+# Always ensure common ones as fallback
 for fallback in 195 507 510 234 226; do
   if ! grep -q "lxc.cgroup2.devices.allow: c ${fallback}:" "${CONF}"; then
     echo "lxc.cgroup2.devices.allow: c ${fallback}:* rwm" >> "${CONF}"
