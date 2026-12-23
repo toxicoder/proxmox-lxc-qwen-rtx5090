@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Robust NVIDIA device passthrough using lxc.mount.entry (more reliable than pct --dev).
-# Run on the Proxmox host.
+# Robust NVIDIA device passthrough using lxc.mount.entry with dynamic major detection.
+# More reliable for NVML inside unprivileged LXC. Run on the Proxmox host.
+# Fixes "Can't initialize NVML" / "Failed to infer device type" in vLLM.
 set -euo pipefail
 
 log()       { echo -e "\033[0;34m[INFO]\033[0m $*"; }
 log_ok()    { echo -e "\033[0;32m[OK]\033[0m $*"; }
+log_warn()  { echo -e "\033[1;33m[WARN]\033[0m $*" >&2; }
 log_error() { echo -e "\033[0;31m[ERROR]\033[0m $*" >&2; }
 die()       { log_error "$*"; exit 1; }
 
@@ -14,31 +16,67 @@ CONF="/etc/pve/lxc/${CTID}.conf"
 [[ $EUID -eq 0 ]] || die "Run as root on the Proxmox host."
 [[ -f "${CONF}" ]] || die "Config ${CONF} not found."
 
+# Collect unique major numbers from existing NVIDIA devices
+declare -A majors
+collect_majors() {
+  local path
+  for path in /dev/nvidia* /dev/nvidia-caps/*; do
+    [[ -e "${path}" ]] || continue
+    local major
+    major=$(stat -c '%t' "${path}" 2>/dev/null || true)
+    if [[ -n "${major}" && "${major}" != "0" ]]; then
+      # Convert hex to decimal
+      major=$((16#${major}))
+      majors["${major}"]=1
+      log "  Found major ${major} for ${path}"
+    fi
+  done
+}
+
 log "Stopping container ${CTID}..."
 pct stop "${CTID}" || true
 
-# Remove any existing pct --dev lines (they conflict)
+# Remove old pct --dev lines (they can conflict with mount.entry)
 sed -i '/^dev[0-9]*:/d' "${CONF}"
 
-log "Writing cgroup + mount entries..."
+log "Detecting NVIDIA device majors..."
+collect_majors
 
-# Ensure cgroup allows (major numbers from host: 195, 507, 510)
-grep -q "lxc.cgroup2.devices.allow: c 195:" "${CONF}" || echo "lxc.cgroup2.devices.allow: c 195:* rwm" >> "${CONF}"
-grep -q "lxc.cgroup2.devices.allow: c 507:" "${CONF}" || echo "lxc.cgroup2.devices.allow: c 507:* rwm" >> "${CONF}"
-grep -q "lxc.cgroup2.devices.allow: c 510:" "${CONF}" || echo "lxc.cgroup2.devices.allow: c 510:* rwm" >> "${CONF}"
-grep -q "lxc.apparmor.profile: unconfined" "${CONF}" || echo "lxc.apparmor.profile: unconfined" >> "${CONF}"
+if [[ ${#majors[@]} -eq 0 ]]; then
+  die "No NVIDIA device nodes found on host. Is the driver loaded? Run nvidia-smi on the host."
+fi
 
-# Mount every existing NVIDIA node
+log "Writing cgroup2 allow rules for detected majors..."
+for major in "${!majors[@]}"; do
+  if ! grep -q "lxc.cgroup2.devices.allow: c ${major}:" "${CONF}"; then
+    echo "lxc.cgroup2.devices.allow: c ${major}:* rwm" >> "${CONF}"
+    log "  added allow for major ${major}"
+  fi
+done
+
+if ! grep -q "lxc.apparmor.profile: unconfined" "${CONF}"; then
+  echo "lxc.apparmor.profile: unconfined" >> "${CONF}"
+fi
+
+# Also ensure common ones as fallback
+for fallback in 195 507 510 234 226; do
+  if ! grep -q "lxc.cgroup2.devices.allow: c ${fallback}:" "${CONF}"; then
+    echo "lxc.cgroup2.devices.allow: c ${fallback}:* rwm" >> "${CONF}"
+  fi
+done
+
+log "Writing mount.entry lines (with mode=0666 for unprivileged)..."
+
 add_mount() {
   local host_path="$1"
   local cont_path="$2"
   if [[ -e "${host_path}" ]]; then
-    if ! grep -q "lxc.mount.entry: ${host_path} ${cont_path}" "${CONF}"; then
-      echo "lxc.mount.entry: ${host_path} ${cont_path} none bind,optional,create=file" >> "${CONF}"
-      log "  mounted ${host_path}"
-    fi
+    # Remove any old matching entry first
+    sed -i "\|lxc.mount.entry: ${host_path} |d" "${CONF}"
+    echo "lxc.mount.entry: ${host_path} ${cont_path} none bind,optional,create=file,mode=0666" >> "${CONF}"
+    log "  mounted ${host_path} -> ${cont_path}"
   else
-    log "  skipped ${host_path} (missing on host)"
+    log_warn "  skipped ${host_path} (missing on host)"
   fi
 }
 
@@ -56,11 +94,17 @@ if [[ -d /dev/nvidia-caps ]]; then
   done
 fi
 
-log_ok "Config updated."
+# Deduplicate conf (safe)
+sort -u "${CONF}" -o "${CONF}.tmp" && mv "${CONF}.tmp" "${CONF}"
+
 log "Starting container..."
 pct start "${CTID}"
 
-log_ok "Done."
-log "Enter and test: pct enter ${CTID}"
+log_ok "Passthrough updated with dynamic majors and mode=0666 mounts."
+log "Enter and verify:"
+log "  pct enter ${CTID}"
 log "  nvidia-smi"
 log "  ls -l /dev/nvidia*"
+log ""
+log "If nvidia-smi still fails, check host: nvidia-smi && ls -l /dev/nvidia*"
+log "Then re-run this script."
