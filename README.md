@@ -125,6 +125,40 @@ systemctl status qwen-vllm
 journalctl -u qwen-vllm -f
 ```
 
+## Troubleshooting: "Can't initialize NVML" / RuntimeError: Failed to infer device type
+
+This is the most common startup failure. It means the container cannot talk to the NVIDIA driver (NVML).
+
+**Symptoms in journalctl:**
+```
+UserWarning: Can't initialize NVML
+RuntimeError: Failed to infer device type
+```
+
+**Fix (run on the Proxmox host):**
+```bash
+# Preferred robust fix (dynamic majors + mode=0666 mounts)
+curl -fsSL "https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/fix-lxc-devices-manual.sh?$(date +%s)" | bash -s -- 200
+```
+
+Then re-enter the container and confirm:
+```bash
+pct enter 200
+nvidia-smi          # must succeed and show the RTX 5090
+ls -l /dev/nvidia*
+```
+
+If `nvidia-smi` still fails inside the container:
+1. Confirm it works on the **host**: `nvidia-smi`
+2. Re-run the fix script above
+3. Restart the container: `pct stop 200 && pct start 200`
+4. Check device nodes exist on the host: `ls -l /dev/nvidia*`
+
+Once `nvidia-smi` works inside the container, restart the service:
+```bash
+systemctl restart qwen-vllm
+```
+
 ## Overrides
 
 ```bash
