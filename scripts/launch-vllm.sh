@@ -105,6 +105,12 @@ if [[ ! -d "${MODEL}" && ! -f "${MODEL}" ]]; then
   die "Model path does not exist: ${MODEL}\nRun the download script first."
 fi
 
+# Early NVML / GPU visibility check — fails fast with clear instructions
+if ! command -v nvidia-smi >/dev/null 2>&1 || ! nvidia-smi >/dev/null 2>&1; then
+  die "nvidia-smi failed (Can't initialize NVML). GPU is not visible inside the container.\n\nFix on the Proxmox host:\n  curl -fsSL https://raw.githubusercontent.com/toxicoder/proxmox-lxc-qwen-rtx5090/main/scripts/fix-lxc-devices-manual.sh | bash -s -- 200\n\nThen re-enter and confirm 'nvidia-smi' works before restarting the service."
+fi
+log_ok "nvidia-smi succeeded — GPU is visible."
+
 # Mutual exclusion: stop any SGLang server on the same port
 if pgrep -f "sglang.launch_server" >/dev/null 2>&1; then
   log "Stopping existing SGLang process so only one model runs..."
