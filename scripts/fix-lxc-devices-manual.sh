@@ -16,7 +16,7 @@ CONF="/etc/pve/lxc/${CTID}.conf"
 [[ $EUID -eq 0 ]] || die "Run as root on the Proxmox host."
 [[ -f "${CONF}" ]] || die "Config ${CONF} not found."
 
-# Collect unique major numbers using a regular array (safer under set -u)
+# Collect major numbers (duplicates are fine; we de-dupe when writing)
 majors=()
 collect_majors() {
   local path major
@@ -25,18 +25,8 @@ collect_majors() {
     major=$(stat -c '%t' "${path}" 2>/dev/null || true)
     if [[ -n "${major}" && "${major}" != "0" ]]; then
       major=$((16#${major}))
-      # Add only if not already present
-      local found=0
-      for existing in "${majors[@]+${majors[@]}}"; do
-        if [[ "$existing" == "$major" ]]; then
-          found=1
-          break
-        fi
-      done
-      if [[ $found -eq 0 ]]; then
-        majors+=("$major")
-        log "  Found major ${major} for ${path}"
-      fi
+      majors+=("$major")
+      log "  Found major ${major} for ${path}"
     fi
   done
 }
@@ -55,10 +45,15 @@ if [[ ${#majors[@]} -eq 0 ]]; then
   log_warn "Confirm the driver is loaded: nvidia-smi && ls -l /dev/nvidia*"
 else
   log "Writing cgroup2 allow rules for detected majors..."
+  # Unique them simply
+  declare -A seen
   for major in "${majors[@]}"; do
-    if ! grep -q "lxc.cgroup2.devices.allow: c ${major}:" "${CONF}"; then
-      echo "lxc.cgroup2.devices.allow: c ${major}:* rwm" >> "${CONF}"
-      log "  added allow for major ${major}"
+    if [[ -z "${seen[$major]+x}" ]]; then
+      seen[$major]=1
+      if ! grep -q "lxc.cgroup2.devices.allow: c ${major}:" "${CONF}"; then
+        echo "lxc.cgroup2.devices.allow: c ${major}:* rwm" >> "${CONF}"
+        log "  added allow for major ${major}"
+      fi
     fi
   done
 fi
